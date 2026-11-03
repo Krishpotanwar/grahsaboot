@@ -288,6 +288,13 @@ export function createRunner(
     patchEntry(date, { full: null, invalid: null })
   }
 
+  /** Frees a date's preview (up to 256 KB) once the player has moved past it, as `releaseFull` does. `requestThumb` reloads it. */
+  const releaseThumb = (date: string) => {
+    const e = entry(date)
+    if (!e || !e.thumb || thumbBusy.has(date)) return
+    patchEntry(date, { thumb: null })
+  }
+
   /**
    * Quality check of a date still waiting in the sweep, next, ahead of the rest. Idempotent: the date's own slot in the
    * queue finds it no longer `queued` and does nothing, and a date that is checking, checked or failed is left alone.
@@ -334,5 +341,5 @@ export function createRunner(
     queue.length = 0
   }
 
-  return { start, requestFull, releaseFull, requestThumb, requestCheck, retry, dispose }
+  return { start, requestFull, releaseFull, requestThumb, releaseThumb, requestCheck, retry, dispose }
 }

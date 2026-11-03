@@ -1,3 +1,4 @@
+import { Pause, Play, X } from '@phosphor-icons/react'
 import { useState } from 'react'
 import type { DisplayGrid } from '../evidence/types.ts'
 import { fmtDate, pct } from '../lib/format.ts'
@@ -8,6 +9,7 @@ import { Barcode } from './Barcode.tsx'
 import { barcodeHeight, listDates, ROW_GAP, yearRows } from './barcode.ts'
 import { isUsable } from './defaults.ts'
 import { FrameCanvas } from './FrameCanvas.tsx'
+import { playStep } from './play.ts'
 import type { DateEntry } from './runner.ts'
 
 /** What a date with no result is called: Loading while its check is on its way, the failure once it failed. */
@@ -80,6 +82,12 @@ interface Props {
   onAfter(date: string): void
   onPin(date: string): void
   onRetry(date: string): void
+  /** The player (src/workbench/play.ts): null when closed; `at` is the date on show, null before the first. */
+  play?: { on: boolean; at: string | null } | null
+  /** The play button is offered (not under reduced motion). */
+  canPlay?: boolean
+  onPlay?(): void
+  onStopPlay?(): void
 }
 
 export function Timeline({
@@ -99,6 +107,10 @@ export function Timeline({
   onAfter,
   onPin,
   onRetry,
+  play = null,
+  canPlay = false,
+  onPlay,
+  onStopPlay,
 }: Props) {
   // The detail block is a different row's each time the date on show changes: Details keeps its state here.
   const [open, setOpen] = useState(false)
@@ -116,10 +128,38 @@ export function Timeline({
   const rows = entries.filter((e) => want.has(e.date))
   const held = more ? want.size - rows.length : 0
   const isPinned = pinned.includes(cur.date)
+  // The player's picture: the pass it shows, and whether the next one is still on its way (or there is none).
+  const shownAt = play?.at ? entries.findIndex((e) => e.date === play.at) : -1
+  const shown = shownAt >= 0 ? entries[shownAt] : undefined
+  const step = play ? playStep(entries, shownAt) : null
+  const status =
+    step?.end && !more
+      ? flow.workbench.playEnd
+      : play?.on && shown && step?.go === undefined
+        ? flow.workbench.playNext
+        : null
   return (
     <Section
       title={flow.workbench.photoTimeline}
       count={`${flow.workbench.passes(entries.length)} · ${flow.workbench.pinnedCount(pinned.length)}`}
+      action={
+        canPlay && onPlay ? (
+          <Button
+            size="sm"
+            variant="ghost"
+            className="px-2"
+            onClick={onPlay}
+            aria-label={play?.on ? flow.workbench.pause : flow.workbench.play}
+            title={play?.on ? flow.workbench.pause : flow.workbench.playHelp}
+          >
+            {play?.on ? (
+              <Pause aria-hidden size={16} weight="fill" />
+            ) : (
+              <Play aria-hidden size={16} weight="fill" />
+            )}
+          </Button>
+        ) : undefined
+      }
     >
       <Barcode
         entries={entries}
@@ -134,6 +174,47 @@ export function Timeline({
         road={!!sections}
         onSelect={onSelect}
       />
+      {play && (
+        <figure className="mt-3.5">
+          <div className="relative">
+            {shown?.thumb && thumbGrid ? (
+              <FrameCanvas
+                rgba={shown.thumb.display.rgba}
+                width={thumbGrid.width}
+                height={thumbGrid.height}
+                label={flow.workbench.photoAlt(
+                  flow.workbench.timelineLabel,
+                  fmtDate(shown.date),
+                  shown.quality ? pct(shown.quality.stats.clearFraction) : undefined,
+                )}
+                className="block h-auto w-full rounded-[6px] border border-line"
+              />
+            ) : (
+              <div
+                aria-hidden
+                className="w-full animate-pulse rounded-[6px] bg-line"
+                style={{ aspectRatio: thumbGrid ? `${thumbGrid.width} / ${thumbGrid.height}` : '1' }}
+              />
+            )}
+            <button
+              type="button"
+              onClick={onStopPlay}
+              aria-label={flow.workbench.playClose}
+              title={flow.workbench.playClose}
+              className="glass absolute right-2 top-2 grid h-11 w-11 place-items-center rounded-[6px] text-fg active:scale-[0.98]"
+            >
+              <X aria-hidden size={18} weight="bold" />
+            </button>
+          </div>
+          <figcaption className="mt-2 font-mono text-xs text-fg-2 num">
+            {shown
+              ? flow.workbench.playAt(fmtDate(shown.date), shownAt + 1, entries.length)
+              : flow.workbench.playFirst}
+            {status && ` · ${status}`}
+          </figcaption>
+          <p className="mt-1 text-xs text-fg-2">{flow.workbench.playNote(!!sections)}</p>
+        </figure>
+      )}
       <ul className="mt-3.5 border-t border-line">
         {rows.map((e) => {
           const selected = e.date === cur.date

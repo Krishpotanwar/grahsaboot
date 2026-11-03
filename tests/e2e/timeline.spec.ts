@@ -654,3 +654,41 @@ test('the barcode, the list and the grid pass axe in both themes, with pins and 
     await scan(name)
   }
 })
+
+test('the play button plays the clear and partly clear passes oldest first, skips the cloudy one, pauses, ends and closes', async ({
+  page,
+}) => {
+  await openFixtureSite(page)
+  await waitForSettled(page)
+  const caption = aside(page).locator('figure figcaption')
+  await aside(page).getByRole('button', { name: flow.workbench.play }).click()
+  await expect(caption).toContainText(fmtDate('2025-01-10'), { timeout: 15_000 })
+  // Paused, it stays on its pass.
+  await aside(page).getByRole('button', { name: flow.workbench.pause }).click()
+  const held = await caption.textContent()
+  await page.waitForTimeout(1500)
+  await expect(caption).toHaveText(held!)
+  // On again: 5 Mar (partly clear), then 20 Dec; 15 Jun (obscured) is skipped, so the last pass shown is pass 4 of 4.
+  await aside(page).getByRole('button', { name: flow.workbench.play }).click()
+  await expect(caption).toContainText(
+    `${flow.workbench.playAt(fmtDate('2025-12-20'), 4, 4)} · ${flow.workbench.playEnd}`,
+    { timeout: 15_000 },
+  )
+  await expect(aside(page).getByRole('button', { name: flow.workbench.play })).toBeVisible()
+  for (let i = 0; i < 2; i++) {
+    const r = await new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa', 'wcag21aa', 'wcag22aa']).analyze()
+    expect(r.violations, JSON.stringify(r.violations, null, 2)).toEqual([])
+    await page.getByRole('button', { name: copy.nav.themeToggle }).click()
+  }
+  await aside(page).getByRole('button', { name: flow.workbench.playClose }).click()
+  await expect(caption).toHaveCount(0)
+})
+
+test('under reduced motion there is no play button: the strip and its keys step instead', async ({
+  page,
+}) => {
+  await page.emulateMedia({ reducedMotion: 'reduce' })
+  await openFixtureSite(page)
+  await expect(slider(page)).toBeVisible({ timeout: 30_000 })
+  await expect(aside(page).getByRole('button', { name: flow.workbench.play })).toHaveCount(0)
+})

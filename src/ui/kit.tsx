@@ -93,6 +93,7 @@ export function Section({
   help,
   collapsible = false,
   defaultOpen = false,
+  action,
   children,
 }: {
   title: string
@@ -100,8 +101,11 @@ export function Section({
   help?: string
   collapsible?: boolean
   defaultOpen?: boolean
+  /** A control at the right of the title row, after the count. Not with `collapsible`: a button cannot sit in a summary. */
+  action?: ReactNode
   children: ReactNode
 }) {
+  const countEl = count && <span className="shrink-0 font-mono text-xs text-fg-2 num">{count}</span>
   const head = (
     <>
       <span className="grid min-w-0 gap-1.5">
@@ -114,7 +118,14 @@ export function Section({
           </span>
         )}
       </span>
-      {count && <span className="shrink-0 font-mono text-xs text-fg-2 num">{count}</span>}
+      {action ? (
+        <span className="flex shrink-0 items-center gap-1">
+          {countEl}
+          {action}
+        </span>
+      ) : (
+        countEl
+      )}
     </>
   )
   return (

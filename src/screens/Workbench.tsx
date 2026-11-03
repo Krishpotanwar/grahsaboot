@@ -7,6 +7,7 @@ import { useInvestigation } from '../data/useInvestigation.ts'
 import { fmtDate } from '../lib/format.ts'
 import { Link } from '../lib/router.tsx'
 import { useToast } from '../ui/toast.tsx'
+import { useMediaQuery } from '../lib/useMediaQuery.ts'
 import { useRested } from '../lib/useRested.ts'
 import { accentColor, fitAoi, removeAoiLayer, setAoiLayer } from '../map/aoiLayer.ts'
 import { removeFrameLayer, setFrameLayer } from '../map/frameLayer.ts'
@@ -20,6 +21,7 @@ import { ClaimPanel } from '../workbench/ClaimPanel.tsx'
 import { canPickDefaults, isUsable, pickDefaults } from '../workbench/defaults.ts'
 import { EvidenceViewer, MapTool, type Slot } from '../workbench/EvidenceViewer.tsx'
 import { NotesPanel } from '../workbench/NotesPanel.tsx'
+import { PLAY_MS, playStep } from '../workbench/play.ts'
 import type { DateEntry } from '../workbench/runner.ts'
 import { trimRing } from '../workbench/ring.ts'
 import { saveWait } from '../workbench/saveReady.ts'
@@ -88,8 +90,18 @@ export default function Workbench({ id }: { id: string }) {
   const [maxSide] = useState(() =>
     matchMedia('(min-width: 1024px)').matches ? (tier >= 2 ? 1024 : 768) : 512,
   )
-  const { state, grid, thumbGrid, summary, requestFull, releaseFull, requestThumb, requestCheck, retry } =
-    useEvidence(inv, maxSide)
+  const {
+    state,
+    grid,
+    thumbGrid,
+    summary,
+    requestFull,
+    releaseFull,
+    requestThumb,
+    releaseThumb,
+    requestCheck,
+    retry,
+  } = useEvidence(inv, maxSide)
   const entries = state.entries
   const byDate = useMemo(() => new Map(entries.map((e) => [e.date, e])), [entries])
   const beforeEntry = inv?.before ? byDate.get(inv.before) : undefined
@@ -166,6 +178,57 @@ export default function Workbench({ id }: { id: string }) {
     }
   }, [byDate, inv?.pinned, requestCheck, requestThumb])
 
+  // The player (src/workbench/play.ts): null when closed; `at` is the date on show, null before the first. A date, not an index,
+  // because the list can still grow while the range is searched. It shows previews (0.75 MB each), never full photos, moves the
+  // date on show as it goes, and is never offered under reduced motion (the strip and its keys step instead).
+  const reduced = useMediaQuery('(prefers-reduced-motion: reduce)')
+  const [play, setPlay] = useState<{ on: boolean; at: string | null } | null>(null)
+  const keep = new Set([inv?.before, inv?.after, ...(inv?.pinned ?? [])].filter((d): d is string => !!d))
+  const live = useRef({ entries, play, keep, current, more: state.more })
+  live.current = { entries, play, keep, current, more: state.more }
+  const playRing = useRef<string[]>([])
+  useEffect(() => {
+    if (!play?.on) return
+    const tick = () => {
+      const { entries, play, keep, current, more } = live.current
+      // Not before the whole range is found: the first list holds only the known days, and "first to last" means every pass.
+      if (!play?.on || more) return
+      // On from the date on show, so moving the strip while it plays jumps there; null only at the start, from the first pass.
+      const s = playStep(entries, play.at === null ? -1 : entries.findIndex((e) => e.date === current))
+      // Nearest last: each request goes to the front of the runner's queue, so the next pass is fetched first.
+      for (const e of [...s.ahead].reverse())
+        if (e.status === 'queued') requestCheck(e.date)
+        else if (isUsable(e) && !e.thumb && !e.thumbFailed) requestThumb(e.date)
+      if (s.end) return setPlay({ ...play, on: false })
+      if (s.go === undefined) return
+      const date = entries[s.go]!.date
+      setPlay({ on: true, at: date })
+      setCurrent(date)
+      // The last few previews shown stay, and those of the before, after and pinned dates; the rest are freed (up to 256 KB each).
+      const r = trimRing(playRing.current, date, 8, keep)
+      playRing.current = r.ring
+      for (const d of r.release) releaseThumb(d)
+    }
+    tick()
+    const t = setInterval(tick, PLAY_MS)
+    return () => clearInterval(t)
+  }, [play?.on, requestCheck, requestThumb, releaseThumb])
+  // A hidden tab pauses, and so does a change to reduced motion while it plays, as the time-lapse does.
+  useEffect(() => {
+    const hide = () => document.hidden && setPlay((p) => (p?.on ? { ...p, on: false } : p))
+    document.addEventListener('visibilitychange', hide)
+    return () => document.removeEventListener('visibilitychange', hide)
+  }, [])
+  useEffect(() => {
+    if (reduced) setPlay((p) => (p?.on ? { ...p, on: false } : p))
+  }, [reduced])
+  const togglePlay = () => {
+    if (play?.on) return setPlay({ ...play, on: false })
+    // Paused: on from the date on show (the person may have moved it). Closed, or nothing left after it: from the first pass.
+    const i = play ? entries.findIndex((e) => e.date === current) : -1
+    setPlay({ on: true, at: i >= 0 && !playStep(entries, i).end ? entries[i]!.date : null })
+  }
+
   // Mini map: the outline, and the photo of the date the slider rests on. Never `current`: a fast slider (about 1,100 passes)
   // would ask for a full frame and encode a PNG at every step.
   const aoi = inv?.aoi
@@ -176,7 +239,8 @@ export default function Workbench({ id }: { id: string }) {
         : undefined,
     [map, aoi, installLayers],
   )
-  const mapDate = useRested(current, 250)
+  // Not while playing: each pass would ask for a full photo (2.8 MB). A pause shows the paused pass.
+  const mapDate = useRested(play?.on ? null : current, 250)
   const shown = mapDate ? byDate.get(mapDate) : undefined
   useEffect(() => {
     if (mapOpen && tier > 0 && shown && isUsable(shown) && !shown.full) requestFull(shown.date)
@@ -409,6 +473,10 @@ export default function Workbench({ id }: { id: string }) {
                 onAfter={(d) => update((i) => setBeforeAfter(i, i.before!, d))}
                 onPin={(d) => update((i) => togglePin(i, d))}
                 onRetry={retry}
+                play={play}
+                canPlay={!reduced}
+                onPlay={togglePlay}
+                onStopPlay={() => setPlay(null)}
               />
             ))}
           {(searching || entries.length > 0) &&

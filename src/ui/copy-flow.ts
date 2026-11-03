@@ -205,6 +205,17 @@ export const flow = {
     checkFailedShort: 'Check failed',
     badOutline: 'This outline can no longer be read. Draw it again from the start.',
     thumbFailed: 'Preview unavailable.',
+    // Playing the timeline (src/workbench/play.ts): the button at the right of its title, and the picture under the strip.
+    play: 'Play the passes',
+    pause: 'Pause',
+    playHelp: 'Plays the clear and partly clear passes, oldest first. Cloudy passes are skipped.',
+    playClose: 'Close the player',
+    playAt: (date: string, n: number, total: number) => `${date} · pass ${n} of ${total}`,
+    playFirst: 'Loading the first photo',
+    playNext: 'loading the next',
+    playEnd: 'the last pass',
+    playNote: (road: boolean) =>
+      `Each photo is a preview that loads as it plays, about ${road ? '1.25' : '0.75'} MB.`,
     notFound:
       'This investigation is not in this browser. It may have been deleted, or saved on another device.',
     disclaimer: '"No clear visible change" does not prove that nothing happened. Roofs hide interiors.',
