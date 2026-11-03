@@ -66,11 +66,22 @@
     color: var(--gs-fg);
     font-family: var(--font-sans);
     -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
     text-rendering: optimizeLegibility;
   }
   body {
     min-height: 100dvh;
     margin: 0;
+  }
+  /* No last word left alone on a line: even lines for headings, no orphan at the end of a paragraph. */
+  h1,
+  h2,
+  h3 {
+    text-wrap: balance;
+  }
+  p,
+  li {
+    text-wrap: pretty;
   }
   :focus-visible {
     outline: 2px solid var(--gs-accent);

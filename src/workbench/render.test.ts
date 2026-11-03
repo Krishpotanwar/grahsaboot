@@ -225,7 +225,7 @@ describe('Timeline', () => {
     const e = { ...entry('2025-01-10', 'CLEAR'), thumb: { display: { rgba } } as never }
     const html = timeline([e], { thumbGrid })
     expect(html).toMatch(
-      /<span aria-hidden="true" class="block h-\[52px\] w-\[52px\]"><canvas[^>]*object-cover/,
+      /<span aria-hidden="true" class="block h-\[52px\] w-\[52px\] outline-1 -outline-offset-1 [^"]*"><canvas[^>]*object-cover/,
     )
   })
 

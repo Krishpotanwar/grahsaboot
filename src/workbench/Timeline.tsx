@@ -32,7 +32,11 @@ function Thumb({ e, grid }: { e: DateEntry; grid: DisplayGrid | null }) {
   // The row says the same in words; the picture is for the eye.
   if (e.thumb && grid)
     return (
-      <span aria-hidden className={`block ${THUMB}`}>
+      // A 1 px inset edge (10% of the text colour) keeps a dark or pale picture from melting into the panel.
+      <span
+        aria-hidden
+        className={`block ${THUMB} outline-1 -outline-offset-1 outline-[color-mix(in_srgb,var(--gs-fg)_10%,transparent)]`}
+      >
         <FrameCanvas
           rgba={e.thumb.display.rgba}
           width={grid.width}

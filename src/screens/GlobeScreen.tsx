@@ -159,7 +159,7 @@ export default function GlobeScreen() {
         <div className="flex flex-wrap gap-3">
           <Link
             to={place ? placeToQuery(place) : '/new'}
-            className="inline-flex h-11 items-center rounded-[6px] bg-fg px-4 font-medium text-bg"
+            className="inline-flex h-11 select-none items-center rounded-[6px] bg-fg px-4 font-medium text-bg transition-transform duration-100 hover:opacity-90 active:scale-[0.98]"
           >
             {place ? copy.nav.startHere : copy.nav.newInvestigation}
           </Link>
@@ -172,24 +172,27 @@ export default function GlobeScreen() {
             <Link
               to={exploreHref(place)}
               onClick={() => armStart(startKey(place))}
-              className="inline-flex h-11 items-center rounded-[6px] border border-control px-4 font-medium text-fg hover:bg-panel"
+              className="inline-flex h-11 select-none items-center rounded-[6px] border border-control px-4 font-medium text-fg transition-transform duration-100 hover:bg-panel active:scale-[0.98]"
             >
               {explore.watch(LOAD_MB)}
             </Link>
           )}
+        </div>
+        {/* The two quiet links, one group: -mx-4 lines their text up with the heading, and the hover fill still has room in the p-6. */}
+        <div className="-mx-4 -mt-3 flex flex-col items-start">
           <Link
             to="/new?example=navi-mumbai-airport"
             className="inline-flex h-11 items-center rounded-[6px] px-4 text-fg-2 hover:bg-panel hover:text-fg"
           >
             {copy.nav.example}
           </Link>
+          <Link
+            to={exploreHref(EXAMPLE_PLACE)}
+            className="inline-flex h-11 items-center rounded-[6px] px-4 text-fg-2 hover:bg-panel hover:text-fg"
+          >
+            {explore.exampleLink}
+          </Link>
         </div>
-        <Link
-          to={exploreHref(EXAMPLE_PLACE)}
-          className="inline-flex h-11 w-fit items-center rounded-[6px] px-4 text-fg-2 hover:bg-panel hover:text-fg"
-        >
-          {explore.exampleLink}
-        </Link>
         {LazyMine && (
           // Signed in: what this account has saved. Nothing at all (no gap) while signed out or before the list arrives.
           <Optional>
