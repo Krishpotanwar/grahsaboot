@@ -722,4 +722,10 @@ Sign-in with Google, saving, and a server re-check of every photo are written an
 
 ## How it was built
 
-Built by Krish Potanwar, in phases, starting on 5 October 2026.
+GrahSaboot is made by three people, who worked out the idea together:
+
+- **Krish Potanwar** ([@Krishpotanwar](https://github.com/Krishpotanwar))
+- **Raj Yadav** ([@Rajy777](https://github.com/Rajy777))
+- **Mohisha Punwatkar** ([@mohisha01](https://github.com/mohisha01))
+
+It was built in phases, starting on 5 October 2026.
