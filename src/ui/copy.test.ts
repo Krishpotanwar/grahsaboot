@@ -18,6 +18,9 @@ const BANNED = [
   /\babandon(ed)?\b/i,
   /%\s*complete/i,
   /\bconfidence\b/i,
+  /\bstopped\b/i,
+  /\bstalled\b/i,
+  /\bunchanged\b/i,
 ]
 
 describe('copy', () => {
