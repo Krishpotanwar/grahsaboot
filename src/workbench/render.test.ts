@@ -229,6 +229,15 @@ describe('Timeline', () => {
     )
   })
 
+  it('says what the player waits for: the search, a failed search, nothing to play, or the first photo', () => {
+    const cloudy = [entry('2025-01-10', 'OBSCURED'), entry('2025-01-15', 'OBSCURED')]
+    const open = { play: { on: true, at: null }, canPlay: true, onPlay: noop, onStopPlay: noop }
+    expect(timeline(cloudy, { ...open, playWait: 'finding' })).toContain(flow.workbench.playFinding)
+    expect(timeline(cloudy, { ...open, playWait: 'failed' })).toContain(flow.workbench.searchFailed)
+    expect(timeline(cloudy, open)).toContain(flow.workbench.playNone)
+    expect(timeline([entry('2025-01-10', null)], open)).toContain(flow.workbench.playFirst)
+  })
+
   it('has a placeholder that is only decoration, with a place for each year or the strip, each row and each section', () => {
     const site = renderToString(
       createElement(TimelineSkeleton, {

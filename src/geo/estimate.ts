@@ -7,7 +7,6 @@ export const PREVIEW_MB = { site: 0.75, road: 1.25 }
  * Per-date sizes measured in R3 (docs/geoverify/research/2026-10-05-r3-imagery.md, round 2):
  * SCL ≈ 0.04 MB (site) / 0.06 MB (road); TCI 20 m thumbnail ≈ 0.75 / 1.25 MB; TCI 10 m ≈ 2.8 / 4.7 MB. About 75 passes a year over India.
  */
-
 export function estimateFirstView(
   summary: Pick<AoiSummary, 'kind'>,
   dateFrom: string,
