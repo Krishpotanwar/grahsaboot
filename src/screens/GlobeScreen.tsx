@@ -182,13 +182,13 @@ export default function GlobeScreen() {
         <div className="-mx-4 -mt-3 flex flex-col items-start">
           <Link
             to="/new?example=navi-mumbai-airport"
-            className="inline-flex h-11 items-center rounded-[6px] px-4 text-fg-2 hover:bg-panel hover:text-fg"
+            className="inline-flex min-h-11 items-center text-balance rounded-[6px] px-4 text-fg-2 hover:bg-panel hover:text-fg"
           >
             {copy.nav.example}
           </Link>
           <Link
             to={exploreHref(EXAMPLE_PLACE)}
-            className="inline-flex h-11 items-center rounded-[6px] px-4 text-fg-2 hover:bg-panel hover:text-fg"
+            className="inline-flex min-h-11 items-center text-balance rounded-[6px] px-4 text-fg-2 hover:bg-panel hover:text-fg"
           >
             {explore.exampleLink}
           </Link>
