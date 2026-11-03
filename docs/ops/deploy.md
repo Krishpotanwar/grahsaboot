@@ -80,3 +80,4 @@ To see a violation locally, serve `dist/` with the headers applied to every same
 | 2026-10-24 | Phase F stage 2: Watch it change (the time-lapse, with its two links on the home screen) and a switch that hides the satellites | 8eedae18-8f94-46bb-9479-d883cf714943 |
 | 2026-10-24 | A small line drawing of six prints on the start screen of Watch it change (the Hairline engine, lazy, still unless the pointer moves it) | c66f28ae-2af1-4c58-ac17-b252e8579b17 |
 | 2026-11-03 | UI polish: even headings and no lone last words, the home page's two quiet links in one aligned group, hover and press on its buttons, an edge on the timeline previews | bc7c6494-cada-48b8-bfce-69ccd6bdd27a |
+| 2026-11-03 | A play button on the photo timeline: the clear and partly clear passes from the first to the last, as previews that load as they play, one every 700 ms at most | 0a772c54-ef93-41a0-a74a-a746168f9d01 |
