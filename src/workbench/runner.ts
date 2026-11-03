@@ -299,8 +299,12 @@ export function createRunner(
    * Quality check of a date still waiting in the sweep, next, ahead of the rest. Idempotent: the date's own slot in the
    * queue finds it no longer `queued` and does nothing, and a date that is checking, checked or failed is left alone.
    */
+  const checkAsked = new Set<string>()
   const requestCheck = (date: string) => {
-    if (entry(date)?.status === 'queued') enqueue(check(date), true)
+    // Once per date: a date stays queued until its job starts, and the player asks again every 700 ms.
+    if (entry(date)?.status !== 'queued' || checkAsked.has(date)) return
+    checkAsked.add(date)
+    enqueue(check(date), true)
   }
 
   /** 256 px preview of a usable date. Idempotent, like `requestFull`. */

@@ -184,15 +184,19 @@ export default function Workbench({ id }: { id: string }) {
   const reduced = useMediaQuery('(prefers-reduced-motion: reduce)')
   const [play, setPlay] = useState<{ on: boolean; at: string | null } | null>(null)
   const keep = new Set([inv?.before, inv?.after, ...(inv?.pinned ?? [])].filter((d): d is string => !!d))
-  const live = useRef({ entries, play, keep, current, more: state.more })
-  live.current = { entries, play, keep, current, more: state.more }
+  // Waiting, not ending, while the range is searched or its search has failed (a retry searches again): the first list holds
+  // only the known days, and "first to last" means every pass.
+  const playWait = state.more || state.phase !== 'ready'
+  const live = useRef({ entries, play, keep, current, playWait })
+  useLayoutEffect(() => {
+    live.current = { entries, play, keep, current, playWait }
+  })
   const playRing = useRef<string[]>([])
   useEffect(() => {
     if (!play?.on) return
     const tick = () => {
-      const { entries, play, keep, current, more } = live.current
-      // Not before the whole range is found: the first list holds only the known days, and "first to last" means every pass.
-      if (!play?.on || more) return
+      const { entries, play, keep, current, playWait } = live.current
+      if (!play?.on || playWait) return
       // On from the date on show, so moving the strip while it plays jumps there; null only at the start, from the first pass.
       const s = playStep(entries, play.at === null ? -1 : entries.findIndex((e) => e.date === current))
       // Nearest last: each request goes to the front of the runner's queue, so the next pass is fetched first.
@@ -475,6 +479,7 @@ export default function Workbench({ id }: { id: string }) {
                 onRetry={retry}
                 play={play}
                 canPlay={!reduced}
+                playWait={playWait}
                 onPlay={togglePlay}
                 onStopPlay={() => setPlay(null)}
               />

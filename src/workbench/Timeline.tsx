@@ -1,6 +1,7 @@
 import { Pause, Play, X } from '@phosphor-icons/react'
-import { useState } from 'react'
+import { useRef, useState } from 'react'
 import type { DisplayGrid } from '../evidence/types.ts'
+import { PREVIEW_MB } from '../geo/estimate.ts'
 import { fmtDate, pct } from '../lib/format.ts'
 import { copy } from '../ui/copy.ts'
 import { flow } from '../ui/copy-flow.ts'
@@ -86,6 +87,8 @@ interface Props {
   play?: { on: boolean; at: string | null } | null
   /** The play button is offered (not under reduced motion). */
   canPlay?: boolean
+  /** The range is still being searched (or its search failed): the player waits for every pass. */
+  playWait?: boolean
   onPlay?(): void
   onStopPlay?(): void
 }
@@ -109,11 +112,13 @@ export function Timeline({
   onRetry,
   play = null,
   canPlay = false,
+  playWait = false,
   onPlay,
   onStopPlay,
 }: Props) {
   // The detail block is a different row's each time the date on show changes: Details keeps its state here.
   const [open, setOpen] = useState(false)
+  const playButton = useRef<HTMLButtonElement>(null)
   if (entries.length === 0) return null
   const idx = Math.max(
     0,
@@ -132,12 +137,18 @@ export function Timeline({
   const shownAt = play?.at ? entries.findIndex((e) => e.date === play.at) : -1
   const shown = shownAt >= 0 ? entries[shownAt] : undefined
   const step = play ? playStep(entries, shownAt) : null
-  const status =
-    step?.end && !more
+  const status = !shown
+    ? null
+    : step?.end && !playWait
       ? flow.workbench.playEnd
-      : play?.on && shown && step?.go === undefined
+      : play?.on && step?.go === undefined
         ? flow.workbench.playNext
         : null
+  const waiting = playWait
+    ? flow.workbench.playFinding
+    : step?.end
+      ? flow.workbench.playNone
+      : flow.workbench.playFirst
   return (
     <Section
       title={flow.workbench.photoTimeline}
@@ -145,9 +156,9 @@ export function Timeline({
       action={
         canPlay && onPlay ? (
           <Button
+            ref={playButton}
             size="sm"
             variant="ghost"
-            className="px-2"
             onClick={onPlay}
             aria-label={play?.on ? flow.workbench.pause : flow.workbench.play}
             title={play?.on ? flow.workbench.pause : flow.workbench.playHelp}
@@ -198,7 +209,10 @@ export function Timeline({
             )}
             <button
               type="button"
-              onClick={onStopPlay}
+              onClick={() => {
+                onStopPlay?.()
+                playButton.current?.focus() // the close button goes away with the player: the focus goes back to Play
+              }}
               aria-label={flow.workbench.playClose}
               title={flow.workbench.playClose}
               className="glass absolute right-2 top-2 grid h-11 w-11 place-items-center rounded-[6px] text-fg active:scale-[0.98]"
@@ -206,13 +220,14 @@ export function Timeline({
               <X aria-hidden size={18} weight="bold" />
             </button>
           </div>
-          <figcaption className="mt-2 font-mono text-xs text-fg-2 num">
-            {shown
-              ? flow.workbench.playAt(fmtDate(shown.date), shownAt + 1, entries.length)
-              : flow.workbench.playFirst}
+          {/* Two lines held: on a phone the status can wrap the caption, and the list below must not jump at every pass. */}
+          <figcaption className="mt-2 min-h-8 font-mono text-xs text-fg-2 num">
+            {shown ? flow.workbench.playAt(fmtDate(shown.date), shownAt + 1, entries.length) : waiting}
             {status && ` · ${status}`}
           </figcaption>
-          <p className="mt-1 text-xs text-fg-2">{flow.workbench.playNote(!!sections)}</p>
+          <p className="mt-1 text-xs text-fg-2">
+            {flow.workbench.playNote(PREVIEW_MB[sections ? 'road' : 'site'])}
+          </p>
         </figure>
       )}
       <ul className="mt-3.5 border-t border-line">

@@ -212,10 +212,11 @@ export const flow = {
     playClose: 'Close the player',
     playAt: (date: string, n: number, total: number) => `${date} · pass ${n} of ${total}`,
     playFirst: 'Loading the first photo',
+    playFinding: 'Finding the passes',
+    playNone: 'No clear or partly clear pass to play',
     playNext: 'loading the next',
     playEnd: 'the last pass',
-    playNote: (road: boolean) =>
-      `Each photo is a preview that loads as it plays, about ${road ? '1.25' : '0.75'} MB.`,
+    playNote: (mb: number) => `Each photo is a preview that loads as it plays, about ${mb} MB.`,
     notFound:
       'This investigation is not in this browser. It may have been deleted, or saved on another device.',
     disclaimer: '"No clear visible change" does not prove that nothing happened. Roofs hide interiors.',
