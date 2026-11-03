@@ -93,6 +93,7 @@ export const flow = {
     title: 'Look closer',
     streetView: 'Street View',
     earth: 'Google Earth',
+    earthHistory: 'Google Earth, older photos',
     newTab: '(opens in a new tab)',
     note: "Opens Google's own pages. Not checked by GrahSaboot.",
     groundNote: 'Start a Street View note',

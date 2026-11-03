@@ -3,12 +3,21 @@ import { addNote, newInvestigation } from '../data/investigation.ts'
 import { summarizeAoi } from '../geo/aoi.ts'
 import { LIMITS } from '../geo/limits.ts'
 import { flow } from './copy-flow.ts'
-import { earthUrl, lookCloserLinks, satelliteMapUrl, streetViewUrl, withGroundNote } from './lookCloser.ts'
+import { earthHistoryUrl, earthUrl, lookCloserLinks, satelliteMapUrl, streetViewUrl, withGroundNote } from './lookCloser.ts'
 
 /** The latitude and the longitude of a link, as written in it. */
 const numbersIn = (url: string): string[] => /(?:viewpoint=|center=|@)([^,&@]+),([^,&]+)/.exec(url)!.slice(1)
 
 describe('the Look-closer links', () => {
+  it('opens Google Earth with its older-photos timeline on (undocumented: checked by hand before a deploy)', () => {
+    expect(earthHistoryUrl(21.1458, 79.0882)).toBe(
+      'https://earth.google.com/web/@21.145800,79.088200,0a,2000d,35y,0h,0t,0r/data=CgwqBggBEgAYAUICCAFCAggASg0I____________ARAA',
+    )
+    expect(earthHistoryUrl(21.1458, 79.0882).startsWith(earthUrl(21.1458, 79.0882))).toBe(true)
+  })
+  it('gives the older-photos link for the middle of the box', () => {
+    expect(lookCloserLinks([79.0832, 21.1408, 79.0932, 21.1508])?.earthHistory).toBe(earthHistoryUrl(21.1458, 79.0882))
+  })
   it('builds the Street View link in the official Maps URL form, with no key', () => {
     expect(streetViewUrl(21.1458, 79.0882)).toBe(
       'https://www.google.com/maps/@?api=1&map_action=pano&viewpoint=21.145800,79.088200',

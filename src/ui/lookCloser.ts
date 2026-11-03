@@ -20,6 +20,13 @@ export const streetViewUrl = (lat: number, lon: number): string =>
 export const earthUrl = (lat: number, lon: number): string =>
   `https://earth.google.com/web/@${at(lat, lon)},0a,2000d,35y,0h,0t,0r`
 
+/**
+ * Google Earth with its older-photos timeline open. shortcut: the `data=` value is undocumented (probed 2026-11-03), so it is
+ * opened by hand before each deploy; if it stops opening the timeline, delete this link and nothing else changes.
+ */
+const HISTORY = 'CgwqBggBEgAYAUICCAFCAggASg0I____________ARAA'
+export const earthHistoryUrl = (lat: number, lon: number): string => `${earthUrl(lat, lon)}/data=${HISTORY}`
+
 /** The fallback for `earthUrl`: Google's documented Maps URL on its satellite layer, about 2 km across. */
 export const satelliteMapUrl = (lat: number, lon: number): string =>
   `https://www.google.com/maps/@?api=1&map_action=map&center=${at(lat, lon)}&zoom=16&basemap=satellite`
@@ -27,6 +34,7 @@ export const satelliteMapUrl = (lat: number, lon: number): string =>
 export interface LookCloserLinks {
   streetView: string
   earth: string
+  earthHistory: string
 }
 
 /**
@@ -38,7 +46,7 @@ export function lookCloserLinks(bbox: Bbox): LookCloserLinks | null {
   const lon = (bbox[0] + bbox[2]) / 2
   const lat = (bbox[1] + bbox[3]) / 2
   if (!(Math.abs(lat) <= 90 && Math.abs(lon) <= 180)) return null // a NaN fails the test too
-  return { streetView: streetViewUrl(lat, lon), earth: earthUrl(lat, lon) }
+  return { streetView: streetViewUrl(lat, lon), earth: earthUrl(lat, lon), earthHistory: earthHistoryUrl(lat, lon) }
 }
 
 /**

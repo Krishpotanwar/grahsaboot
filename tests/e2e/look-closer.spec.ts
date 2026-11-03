@@ -18,6 +18,7 @@ import {
 
 const STREET_VIEW = (at: string) => `https://www.google.com/maps/@?api=1&map_action=pano&viewpoint=${at}`
 const EARTH = (at: string) => `https://earth.google.com/web/@${at},0a,2000d,35y,0h,0t,0r`
+const EARTH_HISTORY = (at: string) => `${EARTH(at)}/data=CgwqBggBEgAYAUICCAFCAggASg0I____________ARAA`
 /** The fixture site is a 1000 m square around 21.1458, 79.0882; the fixture road runs between its two ends, so this is its middle. */
 const SITE_MIDDLE = '21.145800,79.088200'
 const ROAD_MIDDLE = '21.148228,79.086484'
@@ -26,7 +27,11 @@ const AXE_TAGS = ['wcag2a', 'wcag2aa', 'wcag21aa', 'wcag22aa']
 
 const title = (page: Page) => page.getByRole('heading', { name: flow.lookCloser.title })
 const streetView = (page: Page) => page.getByRole('link', { name: flow.lookCloser.streetView })
-const earth = (page: Page) => page.getByRole('link', { name: flow.lookCloser.earth })
+// Exact: the older-photos link's name starts with the same words.
+const earth = (in_: Pick<Page, 'getByRole'>) =>
+  in_.getByRole('link', { name: `${flow.lookCloser.earth} ${flow.lookCloser.newTab}`, exact: true })
+const earthHistory = (in_: Pick<Page, 'getByRole'>) =>
+  in_.getByRole('link', { name: flow.lookCloser.earthHistory })
 const notesOf = (page: Page) => page.getByRole('region', { name: flow.notes.title })
 const what = (page: Page) => notesOf(page).getByLabel(flow.notes.what)
 const helper = (page: Page) => notesOf(page).getByRole('button', { name: flow.lookCloser.groundNote })
@@ -71,6 +76,7 @@ test('the outline step offers Street View and Google Earth for the middle of the
   for (const [link, href] of [
     [streetView(page), STREET_VIEW(SITE_MIDDLE)],
     [earth(page), EARTH(SITE_MIDDLE)],
+    [earthHistory(page), EARTH_HISTORY(SITE_MIDDLE)],
   ] as const) {
     await expect(link).toHaveAttribute('href', href)
     await expect(link).toHaveAttribute('target', '_blank')
@@ -82,6 +88,9 @@ test('the outline step offers Street View and Google Earth for the middle of the
     `${flow.lookCloser.streetView} ${flow.lookCloser.newTab}`,
   )
   await expect(earth(page)).toHaveAccessibleName(`${flow.lookCloser.earth} ${flow.lookCloser.newTab}`)
+  await expect(earthHistory(page)).toHaveAccessibleName(
+    `${flow.lookCloser.earthHistory} ${flow.lookCloser.newTab}`,
+  )
   expect(requested, 'looked at, never followed').toEqual([])
 })
 
@@ -111,6 +120,7 @@ test('a click opens Google in a new tab that cannot reach this page, and sends n
   for (const [link, href] of [
     [streetView(page), STREET_VIEW(SITE_MIDDLE)],
     [earth(page), EARTH(SITE_MIDDLE)],
+    [earthHistory(page), EARTH_HISTORY(SITE_MIDDLE)],
   ] as const) {
     const [tab] = await Promise.all([page.context().waitForEvent('page'), link.click()])
     await tab.waitForLoadState()
@@ -121,10 +131,11 @@ test('a click opens Google in a new tab that cannot reach this page, and sends n
   expect(seen).toEqual([
     { url: STREET_VIEW(SITE_MIDDLE), referer: undefined },
     { url: EARTH(SITE_MIDDLE), referer: undefined },
+    { url: EARTH_HISTORY(SITE_MIDDLE), referer: undefined },
   ])
-  // Positive control: the listener that the "nothing is requested" test relies on does see Google's two requests, so a typo in
+  // Positive control: the listener that the "nothing is requested" test relies on does see Google's three requests, so a typo in
   // GOOGLE cannot make an empty list there mean nothing.
-  expect(requested).toEqual([STREET_VIEW(SITE_MIDDLE), EARTH(SITE_MIDDLE)])
+  expect(requested).toEqual([STREET_VIEW(SITE_MIDDLE), EARTH(SITE_MIDDLE), EARTH_HISTORY(SITE_MIDDLE)])
   // This page stayed where it was.
   await expect(page).toHaveURL(/\/new/)
   await expect(page.getByRole('heading', { name: flow.outline.title })).toBeVisible()
@@ -172,10 +183,11 @@ test('the workbench title block has the box for the middle of the outline, in a 
   await waitForPhotos(page)
   const head = titleBlock(page)
   const street = head.getByRole('link', { name: flow.lookCloser.streetView })
-  const globe = head.getByRole('link', { name: flow.lookCloser.earth })
+  const globe = earth(head)
   await expect(street).toHaveAttribute('href', STREET_VIEW(SITE_MIDDLE))
   await expect(globe).toHaveAttribute('href', EARTH(SITE_MIDDLE))
-  for (const link of [street, globe]) {
+  await expect(earthHistory(head)).toHaveAttribute('href', EARTH_HISTORY(SITE_MIDDLE))
+  for (const link of [street, globe, earthHistory(head)]) {
     await expect(link).toHaveAttribute('target', '_blank')
     await expect(link).toHaveAttribute('rel', 'noopener noreferrer')
   }
@@ -201,10 +213,8 @@ test('a road workbench has the links for the middle of the road', async ({ page 
     'href',
     STREET_VIEW(ROAD_MIDDLE),
   )
-  await expect(titleBlock(page).getByRole('link', { name: flow.lookCloser.earth })).toHaveAttribute(
-    'href',
-    EARTH(ROAD_MIDDLE),
-  )
+  await expect(earth(titleBlock(page))).toHaveAttribute('href', EARTH(ROAD_MIDDLE))
+  await expect(earthHistory(titleBlock(page))).toHaveAttribute('href', EARTH_HISTORY(ROAD_MIDDLE))
 })
 
 test('on a phone the box stays inside the page in both places, and its links are 44 px tall', async ({

@@ -33,6 +33,7 @@ variables today (`wrangler.jsonc` has no `vars` and no cron trigger).
 - The time-lapse opens (the `/explore` address above, then "Load the pictures"): six pictures, 2021 to 2026, appear in about 20 s,
   play by themselves, and the console stays quiet. Before the first picture the start screen shows a small line drawing of six
   prints; it goes when the first picture is drawn.
+- Open the Google Earth older-photos link once from Look closer; if the history timeline does not open, remove the link (the plain Google Earth link stays).
 - The worked example opens (`/new?example=navi-mumbai-airport`, then the review step's open button): both photos appear in
   about 10 s and the whole list of passes follows.
 - The map opens in the workbench (tier 2 and up), the report page shows its preview and downloads.

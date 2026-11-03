@@ -19,19 +19,20 @@ function GoogleLink({ href, children }: { href: string; children: string }) {
 }
 
 /**
- * Two links to Google's own pages for the middle of an outline's box. Nothing is requested until one is clicked, and nothing of
+ * Three links to Google's own pages for the middle of an outline's box. Nothing is requested until one is clicked, and nothing of
  * what they show is kept here. The note is a div, not a p: the workbench title block's e2e test finds its meta line as the only p.
  */
 export function LookCloser({ bbox, className = '' }: { bbox: Bbox; className?: string }) {
   const links = lookCloserLinks(bbox)
   if (!links) return null
   return (
-    // The links wrap as a pair, so a narrow column gets the title, then the two links, then the note, and a wide one a single row.
+    // The links wrap as a group, so a narrow column gets the title, then the links, then the note, and a wide one a single row.
     <div className={`flex flex-wrap items-center gap-x-3 gap-y-2 ${className}`}>
       <h2 className="text-sm font-medium">{flow.lookCloser.title}</h2>
       <div className="flex flex-wrap gap-2">
         <GoogleLink href={links.streetView}>{flow.lookCloser.streetView}</GoogleLink>
         <GoogleLink href={links.earth}>{flow.lookCloser.earth}</GoogleLink>
+        <GoogleLink href={links.earthHistory}>{flow.lookCloser.earthHistory}</GoogleLink>
       </div>
       <div className="text-sm text-fg-2">{flow.lookCloser.note}</div>
     </div>
