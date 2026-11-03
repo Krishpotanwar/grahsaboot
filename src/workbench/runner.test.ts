@@ -424,6 +424,17 @@ describe('createRunner', () => {
       expect(calls.filter((c) => c === 'q:2025-01-10')).toHaveLength(1)
       expect(calls.filter((c) => c === 'q:2025-06-15')).toHaveLength(1)
     })
+    it('moves a date asked again back to the front, ahead of a date asked since (a scrub back to it)', async () => {
+      const { d, calls, open } = held01()
+      const r = createRunner(d, input, () => {}, 1)
+      await r.start()
+      r.requestCheck('2025-06-15')
+      r.requestCheck('2025-03-05')
+      r.requestCheck('2025-06-15') // asked again: next again
+      open()
+      await settle()
+      expect(asked(calls)).toEqual(['q:2025-01-10', 'q:2025-06-15', 'q:2025-03-05', 'q:2025-12-20'])
+    })
     it('does nothing for a failed, an unknown or a disposed date; retry(date) is the way back for a failure', async () => {
       const { d, calls } = deps()
       const quality: RunnerDeps['quality'] = async (req) => {

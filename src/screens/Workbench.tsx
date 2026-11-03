@@ -186,7 +186,8 @@ export default function Workbench({ id }: { id: string }) {
   const keep = new Set([inv?.before, inv?.after, ...(inv?.pinned ?? [])].filter((d): d is string => !!d))
   // Waiting, not ending, while the range is searched or its search has failed (a retry searches again): the first list holds
   // only the known days, and "first to last" means every pass.
-  const playWait = state.more || state.phase !== 'ready'
+  const playWait =
+    state.phase === 'error' ? 'failed' : state.more || state.phase !== 'ready' ? 'finding' : null
   const live = useRef({ entries, play, keep, current, playWait })
   useLayoutEffect(() => {
     live.current = { entries, play, keep, current, playWait }

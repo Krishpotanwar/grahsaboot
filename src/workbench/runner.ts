@@ -295,16 +295,20 @@ export function createRunner(
     patchEntry(date, { thumb: null })
   }
 
+  // One job per asked date, moved to the front at every ask: the player asks every 700 ms, and a date asked again (a scrub
+  // back to it) must still come next.
+  const checkJobs = new Map<string, () => Promise<void>>()
   /**
    * Quality check of a date still waiting in the sweep, next, ahead of the rest. Idempotent: the date's own slot in the
    * queue finds it no longer `queued` and does nothing, and a date that is checking, checked or failed is left alone.
    */
-  const checkAsked = new Set<string>()
   const requestCheck = (date: string) => {
-    // Once per date: a date stays queued until its job starts, and the player asks again every 700 ms.
-    if (entry(date)?.status !== 'queued' || checkAsked.has(date)) return
-    checkAsked.add(date)
-    enqueue(check(date), true)
+    if (entry(date)?.status !== 'queued') return
+    let job = checkJobs.get(date)
+    const i = job ? queue.indexOf(job) : -1
+    if (i >= 0) queue.splice(i, 1)
+    if (!job) checkJobs.set(date, (job = check(date)))
+    enqueue(job, true)
   }
 
   /** 256 px preview of a usable date. Idempotent, like `requestFull`. */

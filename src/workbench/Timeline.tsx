@@ -88,7 +88,7 @@ interface Props {
   /** The play button is offered (not under reduced motion). */
   canPlay?: boolean
   /** The range is still being searched (or its search failed): the player waits for every pass. */
-  playWait?: boolean
+  playWait?: 'finding' | 'failed' | null
   onPlay?(): void
   onStopPlay?(): void
 }
@@ -112,7 +112,7 @@ export function Timeline({
   onRetry,
   play = null,
   canPlay = false,
-  playWait = false,
+  playWait = null,
   onPlay,
   onStopPlay,
 }: Props) {
@@ -144,11 +144,14 @@ export function Timeline({
       : play?.on && step?.go === undefined
         ? flow.workbench.playNext
         : null
-  const waiting = playWait
-    ? flow.workbench.playFinding
-    : step?.end
-      ? flow.workbench.playNone
-      : flow.workbench.playFirst
+  const waiting =
+    playWait === 'failed'
+      ? flow.workbench.searchFailed
+      : playWait
+        ? flow.workbench.playFinding
+        : step?.end
+          ? flow.workbench.playNone
+          : flow.workbench.playFirst
   return (
     <Section
       title={flow.workbench.photoTimeline}
@@ -203,7 +206,8 @@ export function Timeline({
             ) : (
               <div
                 aria-hidden
-                className="w-full animate-pulse rounded-[6px] bg-line"
+                // Pulses while something is on its way; still once the search failed or there is nothing to play.
+                className={`w-full rounded-[6px] bg-line ${playWait === 'failed' || (step?.end && !playWait) ? '' : 'animate-pulse'}`}
                 style={{ aspectRatio: thumbGrid ? `${thumbGrid.width} / ${thumbGrid.height}` : '1' }}
               />
             )}
@@ -221,7 +225,7 @@ export function Timeline({
             </button>
           </div>
           {/* Two lines held: on a phone the status can wrap the caption, and the list below must not jump at every pass. */}
-          <figcaption className="mt-2 min-h-8 font-mono text-xs text-fg-2 num">
+          <figcaption className="mt-2 min-h-4 font-mono max-[420px]:min-h-8 text-xs text-fg-2 num">
             {shown ? flow.workbench.playAt(fmtDate(shown.date), shownAt + 1, entries.length) : waiting}
             {status && ` · ${status}`}
           </figcaption>
