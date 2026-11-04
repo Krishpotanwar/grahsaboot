@@ -72,10 +72,16 @@ describe('copy', () => {
     // never a made-up figure: it would read as a measured one
     expect(copy.sats.latestNote(null)).toBe('A catalogue picture: this place may be under cloud in it.')
   })
-  it('tells the privacy page that picking a place on the globe asks the Earth Search catalogue about a coarse box', () => {
+  it('tells the privacy page that the Live satellites panel asks the Earth Search catalogue about a coarse box each time it starts to show the picked place, not only at the pick', () => {
     const privacy = copy.pages.privacy.items.join(' ')
-    expect(privacy).toContain('picking a place on the globe asks the Earth Search catalogue')
-    expect(privacy).toContain('a coarse box around it')
+    expect(privacy).toContain(
+      'Each time the Live satellites panel starts to show a place you picked on the globe, it asks the Earth Search catalogue',
+    )
+    expect(privacy).toContain('a coarse box around that place')
+    // the same box goes out again on a return to the globe and when the satellites are shown again: the page must say so
+    expect(privacy).toContain(
+      'That includes picking the place, coming back to the globe and showing the satellites again.',
+    )
   })
   it('captions a photo without a clear-view figure until the check has one', () => {
     expect(flow.workbench.caption('10 Jan 2025', 100)).toBe(
