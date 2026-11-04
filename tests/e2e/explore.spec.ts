@@ -1,7 +1,9 @@
+import { readFileSync } from 'node:fs'
 import AxeBuilder from '@axe-core/playwright'
 import { expect, test, type Page } from '@playwright/test'
 import { LOAD_MB } from '../../src/explore/cost.ts'
 import { PACE_MS } from '../../src/explore/playback.ts'
+import { pickVideoType, VIDEO_TYPES } from '../../src/explore/video.ts'
 import { copy } from '../../src/ui/copy.ts'
 import { explore } from '../../src/ui/copy-explore.ts'
 import { EXPLORE_PLACE } from '../fixtures/scene.ts'
@@ -434,4 +436,152 @@ test('the picture shows a ring when it has the keyboard, and the page passes axe
   await page.goto('/explore?lat=abc&lon=10')
   await expect(page.getByText(explore.bad)).toBeVisible()
   await axeInBothThemes(page) // the plain message
+})
+
+// Save as video: a short vertical video of the six pictures, for sharing. What a browser can record is its own (Chromium makes MP4,
+// Firefox WebM), so the file is held to the type `pickVideoType` picks there, never to one format. A browser that can record
+// nothing has no button, and each test below then ends on that.
+const VIDEO_BUTTON = /^Save as .*video/
+/** The type this browser records, found the way the page finds it: `pickVideoType` over the browser's own `isTypeSupported`. */
+async function recordable(page: Page) {
+  const supported: string[] = await page.evaluate(
+    (types) =>
+      typeof MediaRecorder === 'undefined' ? [] : types.filter((t) => MediaRecorder.isTypeSupported(t)),
+    [...VIDEO_TYPES],
+  )
+  return pickVideoType((t) => supported.includes(t))
+}
+const saveVideo = (page: Page, type: string) =>
+  page.getByRole('button', {
+    name: type.startsWith('video/webm') ? copy.video.saveWebm : copy.video.save,
+    exact: true,
+  })
+const cancelVideo = (page: Page) => page.getByRole('button', { name: copy.common.cancel, exact: true })
+/** A line the page shows. The polite line has the same words, so it is left out: it is not there to be looked at. */
+const shownLine = (page: Page, text: string | RegExp) =>
+  page.locator('main p:not([role="status"])', { hasText: text })
+/** How many files the page has offered for download so far. */
+const downloads = (page: Page) => {
+  const seen = { count: 0 }
+  page.on('download', () => seen.count++)
+  return seen
+}
+
+/** Loads the fixture and returns the type this browser records, or null (and then checks that there is no button to find). */
+async function loadForVideo(page: Page) {
+  await loadAll(page)
+  const type = await recordable(page)
+  if (!type) await expect(page.getByRole('button', { name: VIDEO_BUTTON })).toHaveCount(0)
+  return type
+}
+
+test('Save as video makes the video, downloads it named for the place, says so, and gives the button its focus back', async ({
+  page,
+}) => {
+  const type = await loadForVideo(page)
+  if (!type) return
+  const button = saveVideo(page, type)
+  await expect(page.getByText(copy.video.note)).toBeVisible()
+  // its own line under the strip: the width of the picture under 640 px, a button's width above
+  const [b, s] = [await button.boundingBox(), await stage(page).boundingBox()]
+  if (page.viewportSize()!.width < 640) expect(b!.width).toBeCloseTo(s!.width, 0)
+  else expect(b!.width).toBeLessThan(s!.width)
+
+  const download = page.waitForEvent('download')
+  await button.click()
+  await expect(cancelVideo(page)).toBeFocused() // the button that was pressed is gone
+  await expect(shownLine(page, /^Making the video, [1-6] of 6$/)).toBeVisible()
+  await expect(spoken(page)).toHaveText(copy.video.making(1, YEARS.length)) // said when it starts, not for each picture
+  const file = await download
+  const ext = type.startsWith('video/mp4') ? 'mp4' : 'webm'
+  expect(file.suggestedFilename()).toBe(
+    `grahsaboot-${EXPLORE_PLACE.lat.toFixed(4)}-${EXPLORE_PLACE.lon.toFixed(4)}.${ext}`,
+  )
+  const bytes = readFileSync((await file.path())!)
+  test.info().annotations.push({ type: 'video', description: `${type}, ${bytes.length} bytes` })
+  expect(bytes.length).toBeGreaterThan(10_000)
+  // what is inside is what the name says: an MP4 has `ftyp` at byte 4, a WebM starts with the EBML header
+  if (ext === 'mp4') expect(bytes.subarray(4, 8).toString('latin1')).toBe('ftyp')
+  else expect([...bytes.subarray(0, 4)]).toEqual([0x1a, 0x45, 0xdf, 0xa3])
+  await expect(spoken(page)).toHaveText(copy.video.saved)
+  await expect(button).toBeFocused()
+  await expect(cancelVideo(page)).toHaveCount(0)
+})
+
+test('Cancel while the video is made says it was not saved, downloads nothing and gives the button back', async ({
+  page,
+}) => {
+  const type = await loadForVideo(page)
+  if (!type) return
+  const files = downloads(page)
+  await saveVideo(page, type).click()
+  await expect(cancelVideo(page)).toBeFocused()
+  await cancelVideo(page).click()
+  await expect(spoken(page)).toHaveText(copy.video.notSaved)
+  await expect(saveVideo(page, type)).toBeFocused()
+  await expect(cancelVideo(page)).toHaveCount(0)
+  await expect(shownLine(page, copy.video.notSaved)).toHaveCount(0) // a cancel is not a problem to show
+  await page.waitForTimeout(PACE_MS) // and nothing arrives afterwards
+  expect(files.count).toBe(0)
+})
+
+test('a tab hidden while the video is made ends the recording with its line, spoken and shown, and gives no file', async ({
+  page,
+}) => {
+  const type = await loadForVideo(page)
+  if (!type) return
+  const files = downloads(page)
+  await saveVideo(page, type).click()
+  await expect(cancelVideo(page)).toBeVisible()
+  await page.evaluate(() => {
+    Object.defineProperty(document, 'hidden', { configurable: true, get: () => true })
+    document.dispatchEvent(new Event('visibilitychange'))
+  })
+  await expect(spoken(page)).toHaveText(copy.video.hidden)
+  await expect(shownLine(page, copy.video.hidden)).toBeVisible()
+  await expect(saveVideo(page, type)).toBeFocused()
+  await page.waitForTimeout(PACE_MS)
+  expect(files.count).toBe(0)
+})
+
+test('a browser whose recorder fails says so, spoken and shown, keeps the button and gives no file', async ({
+  page,
+}) => {
+  await page.addInitScript(() => {
+    HTMLCanvasElement.prototype.captureStream = () => {
+      throw new Error('no capture')
+    }
+  })
+  const type = await loadForVideo(page)
+  if (!type) return
+  const files = downloads(page)
+  await saveVideo(page, type).click()
+  await expect(spoken(page)).toHaveText(copy.video.failed)
+  await expect(shownLine(page, copy.video.failed)).toBeVisible()
+  await expect(saveVideo(page, type)).toBeFocused()
+  expect(files.count).toBe(0)
+})
+
+test('a person who asked for less motion still gets Save as video: the video is theirs to ask for, and the page still does not move', async ({
+  page,
+}) => {
+  await page.emulateMedia({ reducedMotion: 'reduce' })
+  const type = await loadForVideo(page)
+  if (!type) return
+  await expect(saveVideo(page, type)).toBeVisible()
+  await expect(play(page)).toHaveCount(0) // no loop, as for them everywhere else
+  await expect(pause(page)).toHaveCount(0)
+})
+
+test('a browser with no MediaRecorder gets no Save as video button and nothing breaks: the player is as it was', async ({
+  page,
+}) => {
+  await page.addInitScript(() => {
+    delete (window as { MediaRecorder?: unknown }).MediaRecorder
+  })
+  await loadAll(page)
+  await expect(pause(page)).toBeVisible()
+  await expect(page.getByRole('button', { name: VIDEO_BUTTON })).toHaveCount(0)
+  await expect(page.getByText(copy.video.note)).toHaveCount(0)
+  await expect(picture(page)).toBeVisible()
 })

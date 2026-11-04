@@ -92,6 +92,21 @@ export const copy = {
     position: (lat: number, lon: number) =>
       `${Math.abs(lat).toFixed(1)}°${lat >= 0 ? 'N' : 'S'} ${Math.abs(lon).toFixed(1)}°${lon >= 0 ? 'E' : 'W'}`,
   },
+  /** The time-lapse as a short video for sharing (src/explore/video.ts): never evidence. */
+  video: {
+    save: 'Save as video',
+    saveWebm: 'Save as WebM video (some apps do not play it)',
+    note: 'A video of these pictures, for sharing. Not evidence.',
+    making: (n: number, total: number) => `Making the video, ${n} of ${total}`,
+    saved: 'Video saved.',
+    notSaved: 'Video not saved.',
+    failed: 'This browser could not make the video.',
+    hidden: 'Recording ended because the tab was hidden.',
+    /** The title the share sheet shows. The return type is spelled out because `copy` is read inside its own initializer. */
+    shareTitle: (place: string): string => `${place} · ${copy.app.name}`,
+    /** "28 Oct 2026 · Sentinel-2B", a picture's line in the video's band (`date` is YYYY-MM-DD). */
+    when: (date: string, sceneId: string) => `${fmtDate(date)} · ${satellite(sceneId)}`,
+  },
   quality: {
     CLEAR: { word: 'Clear', help: 'At least 95% of your outline is visible in this photo.' },
     PARTIAL: { word: 'Partly clear', help: 'Clouds, haze or shadows hide part of your outline.' },

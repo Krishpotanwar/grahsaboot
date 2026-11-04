@@ -1,11 +1,14 @@
 import { useEffect, useId, useRef, useState, type KeyboardEvent, type ReactNode } from 'react'
+import { config } from '../config.ts'
 import { fmtDate } from '../lib/format.ts'
 import { useMediaQuery } from '../lib/useMediaQuery.ts'
+import { copy } from '../ui/copy.ts'
 import { explore } from '../ui/copy-explore.ts'
 import { Button } from '../ui/kit.tsx'
 import { FrameCanvas } from '../workbench/FrameCanvas.tsx'
 import type { TimeLapseFrame } from './load.ts'
-import { canPlay, keyAction, PACE_MS, stepIndex, type Step } from './playback.ts'
+import { canPlay, keyAction, MIN_PLAY, PACE_MS, stepIndex, type Step } from './playback.ts'
+import { deliverVideo, recordableType, recordTimeLapse, videoFileName } from './video.ts'
 
 /** A frame with the year of its slot. A list of them is oldest year first. */
 export interface YearFrame {
@@ -13,17 +16,23 @@ export interface YearFrame {
   frame: TimeLapseFrame
 }
 
+/** The site's address as the video shows it: the origin without its scheme. */
+const SITE = config.siteOrigin.replace(/^https?:\/\//, '')
+
 /**
  * The player: ONE surface, a plain canvas on every device, so the pictures need no map and no 3D graphics. It shows the year, the
  * date and the satellite, plays a loop at a pace to look at (and not at all for a person who asked for less motion, who steps),
  * and speaks (polite) on a step, a pause and a load, never on a frame of a loop that is playing. Frames that arrive while it is on
- * join it. The pictures are display only: nothing here keeps, hashes or reports one.
+ * join it. The pictures are display only: nothing here keeps, hashes or reports one. Under the year strip a line makes them a short
+ * video for sharing (src/explore/video.ts): where the browser can record one, once the load has ended.
  */
 export function Player({
   frames,
   width,
   height,
   name,
+  lat,
+  lon,
   done,
   say,
   strip,
@@ -34,6 +43,9 @@ export function Player({
   width: number
   height: number
   name: string
+  /** Where the place is: the name of a saved video's file carries it. */
+  lat: number
+  lon: number
   /** The load has ended: a loop that can play starts by itself, once. */
   done: boolean
   say: (text: string) => void
@@ -86,6 +98,63 @@ export function Player({
   useEffect(() => {
     if (!play) setPlaying(false)
   }, [play])
+
+  // Save as video: one recording at a time; `making` is the picture it is on. Recording does not depend on reduced motion: the
+  // person asked for it, and the page itself does not move.
+  const [videoType] = useState(recordableType)
+  const [making, setMaking] = useState<{ n: number; total: number } | null>(null)
+  const [videoProblem, setVideoProblem] = useState('')
+  const recording = useRef<AbortController | null>(null)
+  const saveButton = useRef<HTMLButtonElement>(null)
+  const cancelButton = useRef<HTMLButtonElement>(null)
+  const busy = making !== null
+  const wasBusy = useRef(false)
+  // The button that was pressed is gone while the video is made: focus goes to Cancel, and back to the button when it ends.
+  useEffect(() => {
+    if (busy) cancelButton.current?.focus()
+    else if (wasBusy.current) saveButton.current?.focus()
+    wasBusy.current = busy
+  }, [busy])
+  useEffect(() => () => recording.current?.abort(), []) // leaving the page ends a recording
+
+  const saveVideo = async () => {
+    if (!videoType) return
+    const ac = new AbortController()
+    recording.current = ac
+    setVideoProblem('')
+    try {
+      const blob = await recordTimeLapse(frames, {
+        width,
+        height,
+        type: videoType,
+        name,
+        credit: copy.attribution.sentinelYears(frames.map((f) => Number(f.frame.date.slice(0, 4)))),
+        site: SITE,
+        signal: ac.signal,
+        hidden: () => document.hidden,
+        onProgress: (n, total) => {
+          setMaking({ n, total })
+          if (n === 1) say(copy.video.making(n, total)) // spoken when it starts, never for each picture
+        },
+      })
+      const out = await deliverVideo(blob, {
+        fileName: videoFileName(lat, lon, videoType),
+        title: copy.video.shareTitle(name),
+      })
+      say(out === 'cancelled' ? copy.video.notSaved : copy.video.saved)
+    } catch (e) {
+      if (ac.signal.aborted) say(copy.video.notSaved)
+      else {
+        // Spoken, and shown too: the polite line is not on screen, and a person who looks away would see only the button back.
+        const line = e instanceof Error && e.message === 'HIDDEN' ? copy.video.hidden : copy.video.failed
+        say(line)
+        setVideoProblem(line)
+      }
+    } finally {
+      recording.current = null
+      setMaking(null)
+    }
+  }
 
   const go = (to: Step | number) => {
     const k = typeof to === 'number' ? to : stepIndex(i, frames.length, to)
@@ -170,6 +239,26 @@ export function Player({
       <p id={hint} className="text-sm text-fg-2 pointer-coarse:hidden">
         {play ? explore.keysHint : explore.keysHintStill}
       </p>
+      {done && videoType && frames.length >= MIN_PLAY && (
+        <div className="grid gap-2">
+          <div className="grid gap-2 sm:flex sm:items-center sm:gap-3">
+            {making ? (
+              <div className="flex items-center gap-3">
+                <p className="num">{copy.video.making(making.n, making.total)}</p>
+                <Button ref={cancelButton} variant="ghost" onClick={() => recording.current?.abort()}>
+                  {copy.common.cancel}
+                </Button>
+              </div>
+            ) : (
+              <Button ref={saveButton} onClick={saveVideo} className="w-full sm:w-auto">
+                {videoType.startsWith('video/webm') ? copy.video.saveWebm : copy.video.save}
+              </Button>
+            )}
+            <p className="text-sm text-fg-2">{copy.video.note}</p>
+          </div>
+          {videoProblem && <p className="text-sm text-bad">{videoProblem}</p>}
+        </div>
+      )}
     </div>
   )
 }

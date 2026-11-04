@@ -113,6 +113,8 @@ function Explore({ place }: { place: Place }) {
           width={plan.grid.width}
           height={plan.grid.height}
           name={place.name}
+          lat={place.lat}
+          lon={place.lon}
           done={run.phase === 'done'}
           say={setStatus}
           strip={strip}
