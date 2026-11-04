@@ -222,6 +222,8 @@ for (const [tier, name] of [
       !!process.env.CI && testInfo.project.name === 'mobile' && tier === 3,
       'a hosted runner draws the phone project at tier 3 too slowly',
     )
+    // A map drawn in software, beside other workers, took 60 s of its 60 here: three times the limit, on every project.
+    test.slow()
     const errors = watch(page)
     await page.clock.setFixedTime(NOW)
     await page.emulateMedia({ reducedMotion: 'reduce' })
@@ -298,8 +300,9 @@ test('a theme switch while the satellites are hidden, then showing them, restore
     !!process.env.CI && testInfo.project.name === 'mobile',
     'a hosted runner draws the phone project too slowly',
   )
-  // In the build VM it took about 40 s of its 60 before the daily Earth: that picture and its two shades take it over, on a canvas drawn in software.
-  test.slow(testInfo.project.name === 'mobile', 'the phone project draws a 3744 px canvas in software')
+  // In the build VM it took about 40 s of its 60 before the daily Earth: that picture and its two shades take it over, on a canvas drawn in
+  // software. A loaded run took 57.5 s on chromium and 53.7 s on the phone project: three times the limit, on every project.
+  test.slow()
   await page.setViewportSize(SIZE.desktop)
   await page.goto('/?tier=2')
   test.skip(!(await hasWebgl2(page)), 'no WebGL2 in this engine')
@@ -345,6 +348,7 @@ test('a theme switch while the satellites are hidden, then showing them, restore
 
 for (const tier of [0, 2]) {
   test(`tier ${tier} passes axe in both themes with the switch on and off`, async ({ page }) => {
+    test.slow() // four axe sweeps over a map drawn in software took 60 s of 60 on the phone project in a loaded run
     await page.setViewportSize(SIZE.desktop)
     await page.goto(`/?tier=${tier}`)
     if (tier > 0) test.skip(!(await hasWebgl2(page)), 'no WebGL2 in this engine')

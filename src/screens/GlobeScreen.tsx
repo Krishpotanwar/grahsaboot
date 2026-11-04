@@ -262,8 +262,9 @@ export default function GlobeScreen() {
           {/* The panel is held to the screen, not to this column, which grows with the text beside it: it must stay clear of MapLibre's controls whatever is added there. */}
           <div className="sticky top-16 h-[calc(100dvh-4rem)]">
             {/* right-14 / bottom-14 keep the panel off MapLibre's zoom buttons and attribution (bottom right of the map); a touch screen has 44 px controls, so it clears them by more. */}
+            {/* max-h is this column's height less that same bottom offset (3.5rem, 6rem on touch), so in a short window the panel stops at the header and scrolls inside, and never runs under it. */}
             {desktop && panel && (
-              <div className="pointer-events-auto absolute bottom-14 right-14 z-20 pointer-coarse:bottom-24 pointer-coarse:right-18">
+              <div className="pointer-events-auto absolute bottom-14 right-14 z-20 flex max-h-[calc(100%_-_3.5rem)] flex-col pointer-coarse:bottom-24 pointer-coarse:right-18 pointer-coarse:max-h-[calc(100%_-_6rem)]">
                 {panel}
               </div>
             )}

@@ -2,7 +2,7 @@ import AxeBuilder from '@axe-core/playwright'
 import { expect, test, type Locator, type Page, type Route } from '@playwright/test'
 import { copy } from '../../src/ui/copy.ts'
 import { fixtureItem, itemId } from '../fixtures/scene.ts'
-import { CORS } from './helpers.ts'
+import { CORS, tabKey } from './helpers.ts'
 
 test.use({ viewport: { width: 1440, height: 900 } })
 
@@ -169,6 +169,8 @@ const lineOf = (page: Page) => panelOf(page).getByText(copy.sats.latest, { exact
 /** True when a live region, a status or an alert holds it: then a late answer would be read out. */
 const announced = (line: Locator) =>
   line.evaluate((el) => !!el.closest('[aria-live], [role="status"], [role="alert"]'))
+// The scenes below are dated in October: the page prints a day with its own engine's Intl, and for September WebKit writes "Sep"
+// where Node, Chromium and Firefox write "Sept", so a text built here would not be found there. The other eleven months agree.
 const value = (date: string) => copy.sats.latestValue(itemId(date), date)
 /** A mark on the page's window, gone if the page reloads: a failed or dropped search must never reload the tab (main.tsx does that for a missing page file). */
 const mark = (page: Page) => page.evaluate(() => ((window as any).__kept = true))
@@ -180,13 +182,13 @@ test('shows the newest picture that holds the place, with its cloud note, outsid
   await page.clock.setFixedTime(NOW)
   const sent = await catalogue(page, [
     scene('2026-10-04', 61, { geometry: NEXT_TILE }), // the newest, but of the next tile
-    scene('2026-09-30', 12.4),
-    scene('2026-09-12', 3),
+    scene('2026-10-02', 12.4),
+    scene('2026-10-01', 3),
   ])
   await page.goto('/?tier=0')
   await pick(page)
   const panel = panelOf(page)
-  await expect(panel.getByText(value('2026-09-30'))).toBeVisible()
+  await expect(panel.getByText(value('2026-10-02'))).toBeVisible()
   await expect(panel.getByText(copy.sats.latestNote(12))).toBeVisible()
   await expect(panel.getByText(value('2026-10-04'))).toHaveCount(0)
   // it asked for the last 30 days, over a box the search widened to a tenth of a degree round the place
@@ -237,12 +239,12 @@ for (const [what, tle, line] of [
   test(`still shows the line when the orbit feed is ${what}`, async ({ page }) => {
     await page.clock.setFixedTime(NOW)
     await page.route('**/tle', tle)
-    await catalogue(page, [scene('2026-09-30', 12.4)])
+    await catalogue(page, [scene('2026-10-02', 12.4)])
     await page.goto('/?tier=0')
     await pick(page)
     const panel = panelOf(page)
     await expect(panel.getByText(line)).toBeVisible()
-    await expect(panel.getByText(value('2026-09-30'))).toBeVisible()
+    await expect(panel.getByText(value('2026-10-02'))).toBeVisible()
     await expect(panel.getByText(/^Next look at/)).toHaveCount(0)
     expect(await announced(lineOf(page))).toBe(false)
   })
@@ -257,9 +259,9 @@ test('shows the line of the place picked last: the answer for the place left is 
   let handedBack = false
   let n = 0
   await page.route('**/stac/search', async (route) => {
-    if (++n > 1) return route.fulfill(reply([scene('2026-09-30', 12.4)]))
+    if (++n > 1) return route.fulfill(reply([scene('2026-10-02', 12.4)]))
     await held // the first place's answer waits until the second one is on screen
-    await route.fulfill(reply([scene('2026-09-12', 3)])).catch(() => {}) // the page has dropped that request
+    await route.fulfill(reply([scene('2026-10-01', 3)])).catch(() => {}) // the page has dropped that request
     handedBack = true
   })
   await page.goto('/?tier=0')
@@ -267,19 +269,20 @@ test('shows the line of the place picked last: the answer for the place left is 
   await pick(page)
   await expect.poll(() => n).toBe(1)
   await pick(page, '21.1500, 79.0900')
-  await expect(panelOf(page).getByText(value('2026-09-30'))).toBeVisible()
+  await expect(panelOf(page).getByText(value('2026-10-02'))).toBeVisible()
   release()
   await expect.poll(() => handedBack).toBe(true)
   await page.waitForTimeout(250) // time for a stale answer to land, if one could
-  await expect(panelOf(page).getByText(value('2026-09-30'))).toBeVisible()
-  await expect(panelOf(page).getByText(value('2026-09-12'))).toHaveCount(0)
+  await expect(panelOf(page).getByText(value('2026-10-02'))).toBeVisible()
+  await expect(panelOf(page).getByText(value('2026-10-01'))).toHaveCount(0)
   expect(await kept(page)).toBe(true) // dropping the first search did not reload the tab
 })
 
+// No reduced-motion emulation here, as in the other axe cases: it turns every colour change into a 0.01 ms transition, so for a
+// moment after the theme flips the computed colours are the old ones and axe reads dark text on the light page.
 test('passes axe in both themes with the line showing', async ({ page }) => {
-  await page.emulateMedia({ reducedMotion: 'reduce' })
   await page.clock.setFixedTime(NOW)
-  await catalogue(page, [scene('2026-09-30', 12.4)])
+  await catalogue(page, [scene('2026-10-02', 12.4)])
   await page.goto('/?tier=0')
   await pick(page)
   await expect(panelOf(page).getByText(copy.sats.latestNote(12))).toBeVisible()
@@ -294,4 +297,46 @@ test('passes axe in both themes with the line showing', async ({ page }) => {
     await expect.poll(theme).not.toBe(before)
   }
   expect(seen.size).toBe(2)
+})
+
+// The panel with its line is about 470 px tall (more when a long place name wraps) and stands 56 px (96 on a touch screen) above the
+// window's bottom edge, so in a window under about 590 px (630) its top ran under the 64 px header and hid its heading. It now stops
+// at the header and scrolls inside.
+test('stays below the header in a short window, and what that hides is scrolled to with the keyboard', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1024, height: 540 }) // the desktop layout, with the panel over the map, for either pointer
+  await page.clock.setFixedTime(NOW)
+  await catalogue(page, [scene('2026-10-02', 12.4)])
+  await page.goto('/?tier=1')
+  test.skip(
+    !(await page.evaluate(() => !!document.createElement('canvas').getContext('webgl2'))),
+    'no WebGL2',
+  )
+  await pick(page)
+  const panel = panelOf(page)
+  const note = panel.getByText(copy.sats.latestNote(12))
+  await expect(panel.getByText(/^Next look at/)).toBeVisible() // the panel at its tallest: positions, next pass and the line
+  await expect(note).toBeVisible()
+
+  const header = (await page.getByRole('banner').boundingBox())!
+  expect((await panel.boundingBox())!.y).toBeGreaterThanOrEqual(header.height - 0.5)
+  expect(await panel.evaluate((el) => el.scrollHeight > el.clientHeight)).toBe(true) // squeezed, so the check above means something
+
+  // What the cap hides is a scroll away, and the keyboard can get there: the panel is a stop for as long as it scrolls (asked for
+  // outright, as an engine that does not make a scroll area focusable by itself needs it).
+  await expect(panel).toHaveAttribute('tabindex', '0')
+  for (let i = 0; i < 60 && !(await panel.evaluate((el) => el === document.activeElement)); i++)
+    await page.keyboard.press(tabKey(page))
+  await expect(panel).toBeFocused()
+  await expect(note).not.toBeInViewport({ ratio: 1 })
+  await page.keyboard.press('End')
+  await expect(note).toBeInViewport({ ratio: 1 })
+  const results = await new AxeBuilder({ page }).withTags(AXE_TAGS).analyze()
+  expect(results.violations, JSON.stringify(results.violations, null, 2)).toEqual([])
+
+  // A tall window has nothing to scroll: the panel gives the stop back.
+  await page.setViewportSize({ width: 1024, height: 900 })
+  await expect(panel).not.toHaveAttribute('tabindex')
+  await expect(note).toBeInViewport({ ratio: 1 })
 })

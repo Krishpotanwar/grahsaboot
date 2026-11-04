@@ -1,4 +1,4 @@
-import { useEffect, useId, useState } from 'react'
+import { useEffect, useId, useRef, useState } from 'react'
 import { placeLabel } from '../map/camera.ts'
 import type { Place } from '../search/nominatim.ts'
 import type { LatestPhoto } from '../sats/lastPhoto.ts'
@@ -39,6 +39,16 @@ export function SatellitesPanel({
   onHot?(norad: number | null): void
 }) {
   const id = useId()
+  const box = useRef<HTMLElement>(null)
+  // A short window caps the panel's height (GlobeScreen) and it then scrolls inside: for as long as it does, it is a stop for the keyboard
+  // (as the report's scrolling tables are). 1 px of slack: the two heights are rounded on their own.
+  const [scrolls, setScrolls] = useState(false)
+  useEffect(() => {
+    const el = box.current!
+    const watch = new ResizeObserver(() => setScrolls(el.scrollHeight - el.clientHeight > 1))
+    watch.observe(el)
+    return () => watch.disconnect()
+  }, [])
   const [next, setNext] = useState<PassSummary[] | null>(null)
   useEffect(() => {
     setNext(null)
@@ -83,7 +93,12 @@ export function SatellitesPanel({
   }, [hotNorad, onHot])
 
   return (
-    <section aria-labelledby={id} className="glass no-print w-full px-5 pb-4 pt-[18px] text-sm lg:w-[352px]">
+    <section
+      ref={box}
+      tabIndex={scrolls ? 0 : undefined}
+      aria-labelledby={id}
+      className="glass no-print w-full overflow-y-auto px-5 pb-4 pt-[18px] text-sm lg:w-[352px]"
+    >
       <div className="mb-3 flex items-center justify-between">
         <h2 id={id} className="text-[1.0625rem] font-semibold tracking-[-0.01em]">
           {copy.sats.title}
