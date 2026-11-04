@@ -37,6 +37,7 @@ describe('buildCsp', () => {
       config.styleDark,
       config.styleLight,
       config.gibsTiles,
+      config.gibsDaily,
       config.terrainTiles,
     ])
       expect(connect, url).toContain(new URL(url.replace(/\{[xyz]\}/g, '0')).origin)

@@ -1,4 +1,5 @@
 import type { Issue } from '../geo/aoi.ts'
+import { fmtDate } from '../lib/format.ts'
 
 const km = (v?: number) => (v ?? 0).toFixed(1)
 
@@ -45,6 +46,13 @@ export const copy = {
     lite: 'Lite mode',
     switchFull: 'Switch to full',
   },
+  globe: {
+    /** The caption of the daily picture on the globe: the day it asked NASA for (never "today"), and what that picture is and is not. `date` is YYYY-MM-DD. */
+    earthOn: (date: string) => ({
+      title: `Earth on ${fmtDate(date)}`,
+      note: 'From the VIIRS instrument on NOAA-21, served by NASA GIBS. Areas with no picture that day show black or a fixed Blue Marble picture. For looking.',
+    }),
+  },
   search: {
     label: 'Search a place or paste coordinates',
     placeholder: 'Nagpur, or 21.1458, 79.0882',
@@ -82,6 +90,7 @@ export const copy = {
     osm: '© OpenStreetMap contributors',
     openfreemap: 'OpenFreeMap',
     gibs: 'NASA GIBS Blue Marble',
+    gibsDaily: 'NASA GIBS VIIRS daily',
     terrain: 'Terrain: Mapzen Joerd / AWS Terrain Tiles',
     sentinel: (year: number) => `Contains modified Copernicus Sentinel data ${year}`,
     sentinelYears: (years: number[]) =>

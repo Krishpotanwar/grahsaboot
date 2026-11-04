@@ -46,6 +46,16 @@ describe('copy', () => {
       'Contains modified Copernicus Sentinel data 2018, 2025',
     )
   })
+  it('captions the daily globe with the date it asked for, and says what that picture is and is not', () => {
+    expect(copy.globe.earthOn('2026-11-02')).toEqual({
+      title: 'Earth on 2 Nov 2026',
+      note: 'From the VIIRS instrument on NOAA-21, served by NASA GIBS. Areas with no picture that day show black or a fixed Blue Marble picture. For looking.',
+    })
+    expect(copy.globe.earthOn('2025-12-31').title).toBe('Earth on 31 Dec 2025')
+  })
+  it('credits the daily globe picture beside the Blue Marble', () => {
+    expect(copy.attribution.gibsDaily).toBe('NASA GIBS VIIRS daily')
+  })
   it('captions a photo without a clear-view figure until the check has one', () => {
     expect(flow.workbench.caption('10 Jan 2025', 100)).toBe(
       '10 Jan 2025 · Sentinel-2 · 10 m · 100% clear view',

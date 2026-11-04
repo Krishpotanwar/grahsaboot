@@ -17,6 +17,7 @@ import {
   uninstallSatLayers,
   updateSatLayers,
 } from '../map/satLayers.ts'
+import { pageDaily } from '../map/today.ts'
 import type { Place } from '../search/nominatim.ts'
 import { readSatsHidden, writeSatsHidden } from '../sats/hidden.ts'
 import { useSatellites } from '../sats/useSatellites.ts'
@@ -36,6 +37,21 @@ const EXAMPLE_PLACE = EXAMPLES['navi-mumbai-airport']!.place
 
 // The map outlives this screen (it remounts on every visit to /), so the picked place has to as well: the pin and the next pass come back with it.
 let lastPlace: Place | null = null
+
+// An outline in the page's own colour, one pixel round every letter: invisible on the page, readable where the caption runs over the edge of the globe, in both themes.
+const HALO =
+  '[text-shadow:1px_0_0_var(--gs-bg),-1px_0_0_var(--gs-bg),0_1px_0_var(--gs-bg),0_-1px_0_var(--gs-bg),1px_1px_0_var(--gs-bg),-1px_-1px_0_var(--gs-bg),1px_-1px_0_var(--gs-bg),-1px_1px_0_var(--gs-bg),0_0_4px_var(--gs-bg)]'
+
+/** What the daily picture on the globe is: the day it asked NASA for, and what that day's picture can and cannot show. Plain text, not a live region. */
+function EarthOn() {
+  const { title, note } = copy.globe.earthOn(pageDaily().date)
+  return (
+    <div className="flex flex-col gap-1.5">
+      <p className="font-mono text-xs uppercase tracking-[0.14em] text-fg-2">{title}</p>
+      <p className="text-xs leading-[1.45] text-fg-2">{note}</p>
+    </div>
+  )
+}
 
 export default function GlobeScreen() {
   useMapLayout('globe')
@@ -206,6 +222,8 @@ export default function GlobeScreen() {
             {copy.map.staticNotice}
           </p>
         )}
+        {/* The daily picture is on the globe from tier 2: its caption sits here on a small screen, and over the globe on a large one. */}
+        {tier >= 2 && !desktop && <EarthOn />}
         {(tier === 1 || tier === 2) && (
           <div className="flex items-center gap-3 text-sm text-fg-2">
             <span className="font-mono uppercase tracking-[0.06em]">{copy.map.lite}</span>
@@ -224,6 +242,14 @@ export default function GlobeScreen() {
             {desktop && panel && (
               <div className="pointer-events-auto absolute bottom-14 right-14 z-20 pointer-coarse:bottom-24 pointer-coarse:right-18">
                 {panel}
+              </div>
+            )}
+            {/* Bottom left, where nothing of MapLibre is; the globe under it still takes the pointer. At most 34ch wide, and narrower where the column is: 29rem is its own 24 px, a 16 px gap and the panel (352 px) with its offset from the edge (up to 72 px on a touch screen). */}
+            {tier >= 2 && desktop && (
+              <div
+                className={`pointer-events-none absolute bottom-14 left-6 z-20 max-w-[min(34ch,calc(100%_-_29rem))] ${HALO}`}
+              >
+                <EarthOn />
               </div>
             )}
           </div>

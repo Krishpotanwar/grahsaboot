@@ -75,6 +75,11 @@ export const READABLE: Record<Theme, Record<string, PaintPatch>> = {
 export const BUILDING_OUTLINE: Record<Theme, string> = { dark: '#8a8a8a', light: '#9a9a9a' }
 /** The 3D buildings of tier 3 (createMap adds them when the style has none): the same contrast rule as the outlines. */
 export const EXTRUSION: Record<Theme, string> = { dark: '#666670', light: '#a9a9ae' }
+/** The night side of the globe (createMap): the dark `--gs-bg` in both themes, drawn over the daily picture in two bands, the dusk (sun below 0°) and the deep night (below -12°). */
+export const NIGHT: Record<Theme, { color: string; dusk: number; night: number }> = {
+  dark: { color: '#09090b', dusk: 0.2, night: 0.45 },
+  light: { color: '#09090b', dusk: 0.15, night: 0.3 },
+}
 
 /** Idempotent, silent on ids the style does not have. Called from every `style.load`, before our own layers are added. */
 export function applyReadable(map: MlMap, theme: Theme): void {

@@ -103,7 +103,9 @@ export function MapStageProvider({ children }: { children: ReactNode }) {
         settle()
         if (map.getStyle()) setStatus({ ready: true, failed: false })
       })
-      map.on('error', () => {
+      map.on('error', (e) => {
+        // A day with no picture from NASA is a missing tile with the Blue Marble under it, never a map that failed.
+        if ((e as { sourceId?: unknown }).sourceId === 'gs-today') return
         failTimer ??= setTimeout(
           () => !cancelled && setStatus((s) => (s.ready ? s : { ready: false, failed: true })),
           10_000,

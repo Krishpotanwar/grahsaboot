@@ -1,7 +1,10 @@
-import { expect, test, type Page } from '@playwright/test'
+import AxeBuilder from '@axe-core/playwright'
+import { expect, test, type Locator, type Page } from '@playwright/test'
+import { readFileSync } from 'node:fs'
 import { LOAD_MB } from '../../src/explore/cost.ts'
 import { copy } from '../../src/ui/copy.ts'
 import { explore } from '../../src/ui/copy-explore.ts'
+import { flow } from '../../src/ui/copy-flow.ts'
 import { tabKey } from './helpers.ts'
 
 const hasWebgl2 = (page: Page) => page.evaluate(() => !!document.createElement('canvas').getContext('webgl2'))
@@ -155,8 +158,11 @@ test('terrain attribution shows at tier 3 and not at tier 2', async ({ page }) =
   await expect(page.locator('.maplibregl-ctrl-attrib')).toContainText(copy.attribution.terrain)
 })
 
-// The Blue Marble covers the basemap labels (the approved mockup has none) until it fades out; the satellite layers stay above it, also after a style reload.
-test('the Blue Marble draws over the basemap labels and under the satellite layers', async ({ page }) => {
+// The Blue Marble covers the basemap labels (the approved mockup has none) until it fades out; the daily Earth and the two shades of
+// the night side lie on it, and the satellite layers stay above all of them, also after a style reload.
+test('the Blue Marble draws over the basemap labels, the daily Earth and the night shade on it, the satellite layers over all', async ({
+  page,
+}) => {
   await page.goto('/?tier=2')
   test.skip(!(await hasWebgl2(page)), 'no WebGL2 in this engine')
   // The fixture style also has land, water and road layers under the labels (the readable-map patch needs real ids): only the labels
@@ -169,7 +175,7 @@ test('the Blue Marble draws over the basemap labels and under the satellite laye
           .layers.map((l: any) => l.id)
           .filter((id: string) => id === 'labels' || id.startsWith('gs-')) as string[],
     )
-  const want = ['labels', 'gs-gibs', 'gs-sat-swath', 'gs-sat-track']
+  const want = ['labels', 'gs-gibs', 'gs-today', 'gs-dusk', 'gs-night', 'gs-sat-swath', 'gs-sat-track']
   await page.waitForFunction(() => !!(window as any).__gs?.map?.getLayer('gs-sat-track'))
   expect(await order()).toEqual(want)
   // A label near the horizon pokes out past the globe's edge, where no raster can cover it, so basemap labels only start at z5.
@@ -329,10 +335,12 @@ test('the globe auto-rotates on a large screen', async ({ page, isMobile }) => {
   await page.setViewportSize({ width: 2200, height: 1300 })
   await page.goto('/?tier=2')
   test.skip(!(await hasWebgl2(page)), 'no WebGL2 in this engine')
+  const lng = () => page.evaluate(() => (window as any).__gs.map.getCenter().lng as number)
+  // Where the globe starts is read as soon as there is a map, not once its style has loaded: a software renderer can take longer than the spin to get that far.
+  await page.waitForFunction(() => !!(window as any).__gs?.map)
+  const start = await lng()
   await styleReady(page)
   expect(await page.evaluate(() => (window as any).__gs.map.getZoom())).toBeGreaterThan(3)
-  const lng = () => page.evaluate(() => (window as any).__gs.map.getCenter().lng as number)
-  const start = await lng()
   await expect.poll(lng, { timeout: 15_000 }).not.toBe(start)
 })
 
@@ -382,3 +390,305 @@ test('the quiet link opens the time-lapse of the worked example and waits for a 
   await page.waitForTimeout(800)
   expect(searches).toEqual([]) // pressed in the app, but nothing was said of the cost on the link: it waits
 })
+
+// Earth today (src/map/today.ts): the latest finished daily picture from NASA on the Blue Marble, the night side shaded over both, and a caption
+// that names the day asked for. The page's clock is fixed (to the instant the satellite tests use, so the fixture orbits are fresh),
+// so the day, the caption and the shade are the same on every run. The e2e build sends the daily tiles to the fixture server under
+// the real layer's name, which is what these tests route.
+const NOW = new Date('2026-10-05T05:40:00Z')
+const ASKED = '2026-10-04' // the day asked for at NOW: 29.5 h earlier is 00:10 on the 4th
+const LAYER = 'VIIRS_NOAA21_CorrectedReflectance_TrueColor'
+const DAILY = `**/${LAYER}/**`
+const BLUE_MARBLE = /\/tiles\/\d+\/\d+\/\d+\.png$/
+const BLACK_TILE = readFileSync(new URL('../fixtures/black-tile.jpg', import.meta.url)) // 256 x 256, every pixel black
+const earth = (day = ASKED) => copy.globe.earthOn(day)
+const caption = (page: Page) => page.getByText(earth().title, { exact: true })
+const note = (page: Page) => page.getByText(earth().note)
+/** The day the daily tiles of the live map ask NASA for. */
+const tilesDay = (page: Page) =>
+  page.evaluate(
+    () => /\d{4}-\d{2}-\d{2}/.exec((window as any).__gs.map.getStyle().sources['gs-today'].tiles[0])![0],
+  )
+const hasLayer = (page: Page, id: string) =>
+  page.evaluate((layer) => !!(window as any).__gs.map.getLayer(layer), id)
+const AXE_TAGS = ['wcag2a', 'wcag2aa', 'wcag21aa', 'wcag22aa']
+
+/** Console errors and uncaught errors, but not the browser's report of a daily tile that failed to load: that is these cases' point. */
+function watch(page: Page) {
+  const errors: string[] = []
+  page.on('pageerror', (e) => errors.push(`pageerror: ${e.message}`))
+  page.on('console', (m) => {
+    if (m.type() === 'error' && !m.location().url.includes(LAYER)) errors.push(`console: ${m.text()}`)
+  })
+  return errors
+}
+
+for (const [what, answer] of [
+  ['404 for every daily tile', { status: 404, body: 'not found' }],
+  ['an all-black picture for every daily tile', { status: 200, contentType: 'image/jpeg', body: BLACK_TILE }],
+] as const) {
+  test(`NASA answering ${what}: the globe still draws and the caption still names the day`, async ({
+    page,
+  }) => {
+    const errors = watch(page)
+    let asked = 0
+    await page.clock.setFixedTime(NOW)
+    await page.route(DAILY, (route) => {
+      asked++
+      return route.fulfill(answer)
+    })
+    await page.goto('/?tier=2')
+    test.skip(!(await hasWebgl2(page)), 'no WebGL2 in this engine')
+    await expect(page.locator('canvas.maplibregl-canvas')).toBeVisible()
+    await styleReady(page)
+    expect(await page.evaluate(() => (window as any).__gs.map.getProjection().type)).toBe('globe')
+    await expect(page.locator('.maplibregl-ctrl-attrib')).toContainText('OpenStreetMap')
+    await expect.poll(() => asked).toBeGreaterThan(0) // the layer did ask, so the answer was really met
+    expect(await hasLayer(page, 'gs-gibs')).toBe(true) // the Blue Marble is under it still
+    await expect(caption(page)).toBeVisible()
+    await expect(note(page)).toBeVisible()
+    expect(errors).toEqual([])
+  })
+}
+
+test('there is no caption and no daily request below tier 2, where the daily picture is not drawn', async ({
+  page,
+}) => {
+  let asked = 0
+  await page.clock.setFixedTime(NOW)
+  await page.route(DAILY, (route) => {
+    asked++
+    return route.abort()
+  })
+  for (const tier of [0, 1]) {
+    await page.goto(`/?tier=${tier}`)
+    await expect(page.locator('main').getByRole('link', { name: copy.nav.newInvestigation })).toBeVisible()
+    if (tier === 1) {
+      test.skip(!(await hasWebgl2(page)), 'no WebGL2 in this engine')
+      await styleReady(page)
+      expect(await hasLayer(page, 'gs-gibs')).toBe(true) // a map, with the Blue Marble
+      expect(await hasLayer(page, 'gs-today')).toBe(false)
+    }
+    await expect(page.getByText(/^Earth on /)).toHaveCount(0)
+  }
+  expect(asked).toBe(0)
+})
+
+// The three layers are gone by z6 (opacity 0) and hidden from there, so a view of a place asks NASA for nothing: a tile is 20 to 60 KB and
+// none is cached.
+test('the daily picture asks for no tiles once the view is close enough that it has faded out', async ({
+  page,
+}) => {
+  let asked = 0
+  await page.clock.setFixedTime(NOW)
+  await page.route(DAILY, (route) => {
+    asked++
+    return route.fulfill({ status: 200, contentType: 'image/jpeg', body: BLACK_TILE })
+  })
+  await page.goto('/?tier=2')
+  test.skip(!(await hasWebgl2(page)), 'no WebGL2 in this engine')
+  await styleReady(page)
+  await expect.poll(() => asked).toBeGreaterThan(0) // the globe asked for its tiles
+  const jump = (center: [number, number]) =>
+    page.evaluate((c) => (window as any).__gs.map.jumpTo({ center: c, zoom: 12 }), center)
+  await jump([79.0882, 21.1458])
+  await styleReady(page)
+  const before = asked
+  await jump([72.8777, 19.076]) // a place the first jump did not ask tiles for
+  await styleReady(page)
+  await page.waitForTimeout(500)
+  expect(asked).toBe(before)
+})
+
+// applyBaseLayers runs again on every style load: the layer is built again, and must ask for the day the caption names even when
+// the page has been open past midnight UTC.
+test('after a theme switch the daily tiles still ask for the day the caption names', async ({ page }) => {
+  await page.clock.setFixedTime(NOW)
+  await page.goto('/?tier=2')
+  test.skip(!(await hasWebgl2(page)), 'no WebGL2 in this engine')
+  await styleReady(page)
+  expect(await tilesDay(page)).toBe(ASKED)
+  await expect(caption(page)).toBeVisible()
+  await page.clock.setFixedTime(new Date('2026-10-07T00:10:00Z')) // the tab stayed open
+  await page.getByRole('button', { name: copy.nav.themeToggle }).click()
+  await page.waitForFunction(
+    () =>
+      (window as any).__gs.map.getStyle().layers.find((l: any) => l.id === 'bg')?.paint?.[
+        'background-color'
+      ] === '#FFFFFF' && !!(window as any).__gs.map.getLayer('gs-today'),
+  )
+  const day = await tilesDay(page)
+  expect(day).toBe(ASKED)
+  await expect(page.getByText(earth(day).title, { exact: true })).toBeVisible()
+})
+
+// A day with no picture is a tile that fails, with the Blue Marble under it: that is not a map that failed. A Blue Marble tile that
+// fails before the map has been idle is (the outline step says so). The map is the globe of the home page here, where both layers
+// ask for tiles, and the answer is read on the outline step, the page that shows it. Exactly one tile of the layer fails, once the
+// page listens for the error, and every other tile of it waits for ever. The 10 s are jumped over only once the map has heard the
+// failure, however slowly this canvas draws. From then on the tiles of the other layer wait for ever too, so the map is never idle:
+// an idle map cannot have failed, and the next idle would clear the failure before the outline step shows it.
+for (const [what, layer, other, failed] of [
+  ['a daily tile fails', DAILY, BLUE_MARBLE, false],
+  ['a Blue Marble tile fails', BLUE_MARBLE, DAILY, true],
+] as const) {
+  test(`the outline step ${failed ? 'says' : 'never says'} the map could not load when ${what}`, async ({
+    page,
+  }) => {
+    await page.clock.install()
+    let release!: () => void
+    const listening = new Promise<void>((r) => (release = r))
+    let failedOne = false
+    let late = false
+    await page.route(layer, async (route) => {
+      await listening
+      if (failedOne) return // the rest of this layer's tiles wait for ever
+      failedOne = true
+      await route.fulfill({ status: 500, body: 'error' }).catch(() => (failedOne = false)) // a tile that left the view is gone: try the next
+    })
+    await page.route(other, (route) => (late ? undefined : route.continue()))
+    await page.goto('/?tier=2')
+    test.skip(!(await hasWebgl2(page)), 'no WebGL2 in this engine')
+    await page.waitForFunction(() => !!(window as any).__gs?.map)
+    await page.evaluate(() => {
+      const w = window as any
+      w.__errors = 0
+      w.__gs.map.on('error', () => w.__errors++) // after the page's own listener, which has run by then
+    })
+    release()
+    await page.waitForFunction(() => (window as any).__errors > 0) // the map has heard a tile fail
+    await page.clock.fastForward(11_000) // past the 10 s that a failing map is given
+    late = true
+    await page.getByLabel(copy.search.label).fill('21.1458, 79.0882')
+    await page.getByRole('button', { name: copy.search.submit }).click()
+    await page.getByRole('link', { name: copy.nav.startHere }).click()
+    await expect(page.getByRole('heading', { name: flow.outline.title })).toBeVisible()
+    if (failed) await expect(page.getByRole('alert')).toHaveText(flow.outline.mapFailed)
+    else {
+      await page.waitForTimeout(300) // the alert would show within a frame
+      await expect(page.getByRole('alert')).toHaveCount(0)
+    }
+  })
+}
+
+type Box = { x: number; y: number; width: number; height: number }
+const apart = (a: Box, b: Box) =>
+  a.x + a.width <= b.x || b.x + b.width <= a.x || a.y + a.height <= b.y || b.y + b.height <= a.y
+/** Whether `later` comes after `earlier` in the page's reading order. */
+const reads = async (earlier: Locator, later: Locator) =>
+  earlier.evaluate(
+    (a, b) => !!(a.compareDocumentPosition(b as Node) & Node.DOCUMENT_POSITION_FOLLOWING),
+    await later.elementHandle(),
+  )
+
+for (const size of [
+  { width: 1024, height: 768 },
+  { width: 1440, height: 900 },
+]) {
+  test(`at ${size.width} px the caption is bottom left over the globe, clear of the panel and the map controls, and after the headline and the main button`, async ({
+    page,
+    isMobile,
+  }) => {
+    test.skip(isMobile && size.width > 1024, 'a 1440 px wide emulated phone would need a ~9 MP canvas')
+    await page.clock.setFixedTime(NOW)
+    await page.setViewportSize(size)
+    await page.goto('/?tier=2')
+    test.skip(!(await hasWebgl2(page)), 'no WebGL2 in this engine')
+    await styleReady(page)
+    const panel = page.getByRole('region', { name: copy.sats.title })
+    await expect(panel.getByText('Sentinel-2A')).toBeVisible()
+    await expect(caption(page)).toBeVisible()
+    const [t, n] = (await Promise.all([caption(page).boundingBox(), note(page).boundingBox()])) as [Box, Box]
+    const block = {
+      x: Math.min(t.x, n.x),
+      y: Math.min(t.y, n.y),
+      width: Math.max(t.x + t.width, n.x + n.width) - Math.min(t.x, n.x),
+      height: Math.max(t.y + t.height, n.y + n.height) - Math.min(t.y, n.y),
+    }
+    expect(block.x, 'inside the globe column, not over the text').toBeGreaterThan(size.width * 0.38)
+    expect(block.y + block.height, 'near the bottom').toBeGreaterThan(size.height * 0.75)
+    for (const other of [
+      panel,
+      page.locator('.maplibregl-ctrl-group'),
+      page.locator('.maplibregl-ctrl-attrib'),
+    ])
+      expect(apart(block, (await other.boundingBox())!)).toBe(true)
+    const wrap = await note(page).evaluate((el) => {
+      const w = el.closest('.pointer-events-none')!
+      const probe = document.createElement('span') // 34ch in the font of the box that is held to it
+      probe.style.cssText = 'position:absolute;visibility:hidden;width:34ch'
+      w.append(probe)
+      const ch34 = probe.getBoundingClientRect().width
+      probe.remove()
+      return { width: w.getBoundingClientRect().width, ch34, live: !!el.closest('[aria-live], [role]') }
+    })
+    expect(wrap.width, 'at most 34ch wide').toBeLessThanOrEqual(wrap.ch34 + 0.5)
+    expect(wrap.live, 'plain text, not a live region').toBe(false)
+    // pointer-events none: the globe under the caption still takes the pointer
+    expect(
+      await page.evaluate(([x, y]) => document.elementFromPoint(x!, y!)?.tagName, [t.x + 4, t.y + 4]),
+    ).toBe('CANVAS')
+    const captionLine = caption(page)
+    expect(await reads(page.getByRole('heading', { level: 1 }), captionLine)).toBe(true)
+    expect(
+      await reads(page.locator('main').getByRole('link', { name: copy.nav.newInvestigation }), captionLine),
+    ).toBe(true)
+  })
+}
+
+test('on a phone the caption is in the text column, after the headline and the main button and just above the lite-mode line', async ({
+  page,
+}) => {
+  await page.clock.setFixedTime(NOW)
+  await page.setViewportSize({ width: 390, height: 844 })
+  await page.goto('/?tier=2')
+  test.skip(!(await hasWebgl2(page)), 'no WebGL2 in this engine')
+  await styleReady(page)
+  await expect(caption(page)).toBeVisible()
+  await expect(caption(page)).toHaveCount(1) // one place, not one in each layout
+  const [t, n] = (await Promise.all([caption(page).boundingBox(), note(page).boundingBox()])) as [Box, Box]
+  expect(Math.min(t.x, n.x)).toBeGreaterThanOrEqual(0)
+  expect(Math.max(t.x + t.width, n.x + n.width)).toBeLessThanOrEqual(390) // the note wraps, it does not run off the screen
+  expect(await reads(page.getByRole('heading', { level: 1 }), caption(page))).toBe(true)
+  expect(
+    await reads(page.locator('main').getByRole('link', { name: copy.nav.newInvestigation }), caption(page)),
+  ).toBe(true)
+  // the caption's block is followed at once by the lite-mode line
+  expect(await caption(page).evaluate((el) => el.parentElement!.nextElementSibling!.textContent)).toContain(
+    copy.map.lite,
+  )
+})
+
+test('the caption is there at tier 3 too, where there is no lite-mode line', async ({ page }) => {
+  await page.clock.setFixedTime(NOW)
+  await page.goto('/?tier=3')
+  test.skip(!(await hasWebgl2(page)), 'no WebGL2 in this engine')
+  await styleReady(page)
+  await expect(caption(page)).toBeVisible()
+  await expect(note(page)).toBeVisible()
+  await expect(page.getByText(copy.map.lite)).toHaveCount(0)
+})
+
+for (const [name, size] of [
+  ['desktop', { width: 1440, height: 900 }],
+  ['phone', { width: 390, height: 844 }],
+] as const) {
+  test(`the globe screen passes axe in both themes with the caption showing (${name})`, async ({
+    page,
+    isMobile,
+  }) => {
+    test.skip(isMobile && name === 'desktop', 'a 1440 px wide emulated phone would need a ~9 MP canvas')
+    await page.clock.setFixedTime(NOW)
+    await page.setViewportSize(size)
+    await page.goto('/?tier=2')
+    test.skip(!(await hasWebgl2(page)), 'no WebGL2 in this engine')
+    await styleReady(page)
+    await expect(caption(page)).toBeVisible()
+    for (let i = 0; i < 2; i++) {
+      const results = await new AxeBuilder({ page }).withTags(AXE_TAGS).analyze()
+      expect(results.violations, JSON.stringify(results.violations, null, 2)).toEqual([])
+      await page.getByRole('button', { name: copy.nav.themeToggle }).click()
+      await expect(caption(page)).toBeVisible()
+    }
+  })
+}

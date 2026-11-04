@@ -298,6 +298,8 @@ test('a theme switch while the satellites are hidden, then showing them, restore
     !!process.env.CI && testInfo.project.name === 'mobile',
     'a hosted runner draws the phone project too slowly',
   )
+  // In the build VM it took about 40 s of its 60 before the daily Earth: that picture and its two shades take it over, on a canvas drawn in software.
+  test.slow(testInfo.project.name === 'mobile', 'the phone project draws a 3744 px canvas in software')
   await page.setViewportSize(SIZE.desktop)
   await page.goto('/?tier=2')
   test.skip(!(await hasWebgl2(page)), 'no WebGL2 in this engine')

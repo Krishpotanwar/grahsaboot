@@ -1,13 +1,34 @@
-import { AttributionControl, Map as MlMap, NavigationControl, setWorkerUrl } from 'maplibre-gl'
+import {
+  AttributionControl,
+  type ExpressionSpecification as Expr,
+  type GeoJSONSource,
+  Map as MlMap,
+  NavigationControl,
+  setWorkerUrl,
+} from 'maplibre-gl'
 import 'maplibre-gl/dist/maplibre-gl.css'
 import workerUrl from 'maplibre-gl/dist/maplibre-gl-worker.mjs?worker&url'
 import { config } from '../config.ts'
 import { copy } from '../ui/copy.ts'
 import type { Theme } from '../ui/theme.ts'
-import { applyReadable, EXTRUSION } from './readable.ts'
+import { applyReadable, EXTRUSION, NIGHT } from './readable.ts'
 import type { Tier } from './tier.ts'
+import { nightShade, pageDaily } from './today.ts'
 
 setWorkerUrl(workerUrl)
+
+/** The night side, in two bands drawn over the daily picture: the dusk (sun below the horizon) and the deep night (12° under it). */
+const SHADES = [
+  { id: 'gs-dusk', below: 0, band: 'dusk' },
+  { id: 'gs-night', below: -12, band: 'night' },
+] as const
+/** The terminator moves about a degree in four minutes; nothing animates, the shade is just drawn again. */
+const SHADE_REFRESH_MS = 300_000
+
+/** The zoom where the satellite picture of a place takes over and the globe layers are gone: they are hidden from here, so they load no tiles. */
+const GLOBE_END = 6
+/** `max` while the globe shows, nothing at `GLOBE_END`: the Blue Marble's curve, which every globe layer shares. */
+const globeFade = (max: number): Expr => ['interpolate', ['linear'], ['zoom'], 0, max, 4, max, GLOBE_END, 0]
 
 export const styleUrl = (theme: Theme) => (theme === 'dark' ? config.styleDark : config.styleLight)
 
@@ -48,6 +69,7 @@ export function createMap(
     copy.attribution.osm,
     copy.attribution.openfreemap,
     copy.attribution.gibs,
+    ...(opts.tier >= 2 ? [copy.attribution.gibsDaily] : []),
     ...(opts.tier >= 3 ? [copy.attribution.terrain] : []),
   ]
   const control = attributionControl(base)
@@ -55,6 +77,15 @@ export function createMap(
   map.addControl(control, 'bottom-right')
   map.addControl(new NavigationControl({ visualizePitch: true }), 'bottom-right')
   map.on('style.load', () => applyBaseLayers(map, opts.tier, opts.getTheme()))
+  if (opts.tier >= 2) {
+    // A style load takes the sources away until applyBaseLayers puts them back: a tick that finds none is skipped.
+    const redraw = setInterval(() => {
+      const now = new Date()
+      for (const { id, below } of SHADES)
+        (map.getSource(id) as GeoJSONSource | undefined)?.setData(nightShade(now, below))
+    }, SHADE_REFRESH_MS)
+    map.on('remove', () => clearInterval(redraw))
+  }
   if (opts.tier >= 3) {
     const updateTerrain = () => {
       if (!map.getSource('gs-terrain')) return
@@ -93,6 +124,42 @@ export function setContextCredit(map: MlMap, on: boolean, year?: number): void {
   if (folded) el?.classList.remove('maplibregl-compact-show')
 }
 
+/**
+ * The real Earth of the latest finished day (src/map/today.ts) on the Blue Marble, which stays under it: a day with no picture shows through. Then the night side over
+ * both, in two bands. The shades fade out with the picture, so the satellite photo of a place is never darkened. Idempotent.
+ */
+function addEarthToday(map: MlMap, theme: Theme) {
+  if (!map.getSource('gs-today'))
+    map.addSource('gs-today', { type: 'raster', tiles: [pageDaily().tiles], tileSize: 256, maxzoom: 9 })
+  if (!map.getLayer('gs-today')) {
+    map.addLayer({
+      id: 'gs-today',
+      type: 'raster',
+      source: 'gs-today',
+      maxzoom: GLOBE_END,
+      paint: { 'raster-opacity': globeFade(1), 'raster-fade-duration': 0 },
+    })
+  }
+  const now = new Date()
+  for (const { id, below, band } of SHADES) {
+    if (!map.getSource(id)) map.addSource(id, { type: 'geojson', data: nightShade(now, below) })
+    if (!map.getLayer(id)) {
+      map.addLayer({
+        id,
+        type: 'fill',
+        source: id,
+        maxzoom: GLOBE_END,
+        // No outline pass: a semi-transparent fill would show its outline as a darker line, doubled at the date line, where two halves meet.
+        paint: {
+          'fill-color': NIGHT[theme].color,
+          'fill-opacity': globeFade(NIGHT[theme][band]),
+          'fill-antialias': false,
+        },
+      })
+    }
+  }
+}
+
 /** Idempotent base layers on top of any OpenFreeMap style. Called on every style load. */
 export function applyBaseLayers(map: MlMap, tier: Tier, theme: Theme) {
   map.setProjection({ type: tier >= 2 ? 'globe' : 'mercator' })
@@ -116,11 +183,12 @@ export function applyBaseLayers(map: MlMap, tier: Tier, theme: Theme) {
       type: 'raster',
       source: 'gs-gibs',
       paint: {
-        'raster-opacity': ['interpolate', ['linear'], ['zoom'], 0, 1, 4, 1, 6, 0],
+        'raster-opacity': globeFade(1),
         'raster-fade-duration': 0,
       },
     })
   }
+  if (tier >= 2) addEarthToday(map, theme)
   // The Blue Marble hides the basemap labels inside the globe, but one near the horizon pokes out past its edge, where no raster can cover it: labels start at z5, half way through the fade.
   for (const l of map.getStyle().layers)
     if (l.type === 'symbol') map.setLayerZoomRange(l.id, Math.max(l.minzoom ?? 0, 5), l.maxzoom ?? 24)

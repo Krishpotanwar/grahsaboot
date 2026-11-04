@@ -19,6 +19,11 @@ export const config = {
     'VITE_GIBS_TILES',
     'https://gibs.earthdata.nasa.gov/wmts/epsg3857/best/BlueMarble_ShadedRelief_Bathymetry/default/GoogleMapsCompatible_Level8/{z}/{y}/{x}.jpeg',
   ),
+  /** The daily Earth on the globe (src/map/today.ts fills in {date}); same host as `gibsTiles`, so the policy is unchanged. */
+  gibsDaily: pick(
+    'VITE_GIBS_DAILY',
+    'https://gibs.earthdata.nasa.gov/wmts/epsg3857/best/VIIRS_NOAA21_CorrectedReflectance_TrueColor/default/{date}/GoogleMapsCompatible_Level9/{z}/{y}/{x}.jpg',
+  ),
   terrainTiles: pick(
     'VITE_TERRAIN_TILES',
     'https://s3.amazonaws.com/elevation-tiles-prod/terrarium/{z}/{x}/{y}.png',

@@ -7,6 +7,9 @@ import { makeDisplayGrid } from '../evidence/display.ts'
 import type { Theme } from '../ui/theme.ts'
 import { removeContextLayer, setContextLayer } from './contextLayer.ts'
 import { applyBaseLayers } from './createMap.ts'
+import { NIGHT } from './readable.ts'
+import type { Tier } from './tier.ts'
+import { nightShade, pageDaily } from './today.ts'
 
 // The two OpenFreeMap styles as they were on 2026-10-18 (vendored, see readable.test.ts).
 interface StyleLayer {
@@ -163,13 +166,14 @@ for (const theme of ['dark', 'light'] as const) {
         for (const l of style.layers.filter(isGround)) expect(ids.indexOf(l.id), l.id).toBeLessThan(at)
       })
 
-      it('leaves the footprint outlines, the 3D buildings and the Blue Marble drawn over it', () => {
+      it('leaves the footprint outlines, the 3D buildings and the globe pictures drawn over it', () => {
         const ids = built()
         const at = ids.indexOf('gs-context')
         expect(ids.indexOf('gs-building-outline')).toBeGreaterThan(at)
         if (tier === 3) expect(ids.indexOf('gs-buildings')).toBeGreaterThan(at)
-        // gs-gibs stays where applyBaseLayers put it, on top: it is transparent from z6 and the picture is for a view of at most 12 km
-        expect(ids.at(-1)).toBe('gs-gibs')
+        // The Blue Marble, the daily Earth and the two shades stay where applyBaseLayers put them, on top: all four are
+        // transparent from z6 and the picture is for a view of at most 12 km
+        expect(ids.slice(-4)).toEqual(['gs-gibs', 'gs-today', 'gs-dusk', 'gs-night'])
       })
 
       it('moves nothing of the style but its labels: roads, fills and the rest keep their order', () => {
@@ -298,5 +302,98 @@ describe('setContextLayer, the pixels', () => {
     setContextLayer(m.map, picture(1))
     setContextLayer(m.map, picture(2))
     expect(m.sources.get('gs-context')!.updates.map((u) => u.image.data[0])).toEqual([1, 2])
+  })
+})
+
+describe('applyBaseLayers, the daily Earth and the night side', () => {
+  const NOW = new Date('2026-11-03T06:00:00Z')
+  const PICTURES = ['gs-today', 'gs-dusk', 'gs-night']
+  beforeEach(() => void vi.useFakeTimers({ toFake: ['Date'], now: NOW }))
+  afterEach(() => void vi.useRealTimers())
+  const build = (tier: Tier, theme: Theme = 'dark') => {
+    const m = fakeMap(STYLES[theme])
+    applyBaseLayers(m.map, tier, theme)
+    return m
+  }
+  const fade = (max: number) => ['interpolate', ['linear'], ['zoom'], 0, max, 4, max, 6, 0]
+
+  it.each([2, 3] as const)(
+    'puts the daily Earth and the two shades on the Blue Marble at tier %i',
+    (tier) => {
+      expect(build(tier).ids().slice(-4)).toEqual(['gs-gibs', ...PICTURES])
+    },
+  )
+
+  it('adds none of them to a flat map (tier 1), which has no night side to show', () => {
+    const m = build(1)
+    for (const id of PICTURES) {
+      expect(m.map.getLayer(id), id).toBeUndefined()
+      expect(m.map.getSource(id), id).toBeUndefined()
+    }
+    expect(m.ids().at(-1)).toBe('gs-gibs')
+  })
+
+  it('asks NASA for the picture of the day the page named, in 256 px tiles up to zoom 9', () => {
+    expect(build(2).sources.get('gs-today')!.spec).toEqual({
+      type: 'raster',
+      tiles: [pageDaily().tiles],
+      tileSize: 256,
+      maxzoom: 9,
+    })
+  })
+
+  it("draws the picture on the Blue Marble's curve: full to z4, gone by z6, and never fading in", () => {
+    const m = build(2)
+    expect(m.specs.get('gs-today')).toEqual({
+      id: 'gs-today',
+      type: 'raster',
+      source: 'gs-today',
+      maxzoom: 6, // hidden where its opacity is 0, so it asks for no tiles of a place
+      paint: { 'raster-opacity': fade(1), 'raster-fade-duration': 0 },
+    })
+    expect(m.specs.get('gs-today')!.paint).toEqual(m.specs.get('gs-gibs')!.paint)
+  })
+
+  it('shades the deep night more than the dusk, in the dark ground colour of the page, in both themes', () => {
+    expect(NIGHT).toEqual({
+      dark: { color: '#09090b', dusk: 0.2, night: 0.45 },
+      light: { color: '#09090b', dusk: 0.15, night: 0.3 },
+    })
+  })
+
+  it.each(['dark', 'light'] as const)(
+    "draws the dusk and the night at the %s theme's opacity, and takes them off the satellite picture by z6",
+    (theme) => {
+      const m = build(2, theme)
+      for (const [id, band] of [
+        ['gs-dusk', 'dusk'],
+        ['gs-night', 'night'],
+      ] as const)
+        expect(m.specs.get(id), id).toEqual({
+          id,
+          type: 'fill',
+          source: id,
+          maxzoom: 6,
+          paint: {
+            'fill-color': NIGHT[theme].color,
+            'fill-opacity': fade(NIGHT[theme][band]),
+            'fill-antialias': false,
+          },
+        })
+    },
+  )
+
+  it('gives the dusk the side where the sun is below the horizon and the night the side where it is 12 degrees under', () => {
+    const m = build(2)
+    expect(m.sources.get('gs-dusk')!.spec).toEqual({ type: 'geojson', data: nightShade(NOW, 0) })
+    expect(m.sources.get('gs-night')!.spec).toEqual({ type: 'geojson', data: nightShade(NOW, -12) })
+  })
+
+  it('adds each of them once: a style load runs it again', () => {
+    const m = build(2)
+    const first = [...m.calls]
+    applyBaseLayers(m.map, 2, 'dark')
+    expect(m.calls).toEqual(first)
+    for (const id of PICTURES) expect(m.ids().filter((x) => x === id)).toHaveLength(1)
   })
 })

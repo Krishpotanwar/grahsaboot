@@ -1,12 +1,14 @@
 import type { AttributionControl, Map as MlMap } from 'maplibre-gl'
-import { describe, expect, it, vi } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import { copy } from '../ui/copy.ts'
 import type { Tier } from './tier.ts'
 import { createMap, setContextCredit } from './createMap.ts'
+import { nightShade } from './today.ts'
 
 // MapLibre's Map and NavigationControl need a browser. The fakes below keep what MapLibre does to the page that the credit swap
 // relies on (read in maplibre-gl 6.12 and seen in Chromium): a control added to a bottom corner is put FIRST in it, the
-// attribution control starts open (`maplibregl-compact-show`), and querySelector finds a control's element.
+// attribution control starts open (`maplibregl-compact-show`), and querySelector finds a control's element. It also remembers its
+// event handlers and fires `remove` from `remove()`, as MapLibre does, and holds the sources a test puts on it.
 vi.mock('maplibre-gl', async (importOriginal) => {
   const real = await importOriginal<typeof import('maplibre-gl')>()
   class El {
@@ -35,8 +37,14 @@ vi.mock('maplibre-gl', async (importOriginal) => {
     corner = new Corner()
     log: string[] = []
     controls = new Map<object, El>()
-    on() {
+    handlers = new Map<string, Array<() => void>>()
+    sources = new Map<string, { setData(data: unknown): void }>()
+    on(type?: string, handler?: () => void) {
+      if (type && handler) this.handlers.set(type, [...(this.handlers.get(type) ?? []), handler])
       return this
+    }
+    getSource(id: string) {
+      return this.sources.get(id)
     }
     addControl(control: object, position?: string) {
       const attribution = control instanceof real.AttributionControl
@@ -56,6 +64,7 @@ vi.mock('maplibre-gl', async (importOriginal) => {
     remove() {
       this.controls.clear()
       this.corner.children = []
+      for (const handler of this.handlers.get('remove') ?? []) handler()
     }
     removeControl(control: object) {
       const el = this.controls.get(control)
@@ -83,21 +92,30 @@ interface FakeMapView {
   corner: { children: Array<{ kind: string; classes: Set<string> }> }
   log: string[]
   attribution: AttributionControl | undefined
+  sources: Map<string, { setData(data: unknown): void }>
 }
-const build = (tier: Tier = 2) =>
-  createMap({ clientWidth: 800, clientHeight: 600 } as HTMLElement, {
+// Every map is removed after its test, as the page removes the map it replaces: that stops the night shade's timer.
+const made: MlMap[] = []
+afterEach(() => void made.splice(0).forEach((m) => m.remove()))
+const build = (tier: Tier = 2) => {
+  const m = createMap({ clientWidth: 800, clientHeight: 600 } as HTMLElement, {
     tier,
     getTheme: () => 'dark',
-  }) as unknown as MlMap & FakeMapView
+  })
+  made.push(m)
+  return m as unknown as MlMap & FakeMapView
+}
 const credits = (m: FakeMapView) => m.attribution!.options.customAttribution
 const element = (m: FakeMapView) => m.corner.children.find((c) => c.kind === 'attribution')!
 const open = (m: FakeMapView) => element(m).classes.has('maplibregl-compact-show')
-const BASE = [copy.attribution.osm, copy.attribution.openfreemap, copy.attribution.gibs]
+const FLAT = [copy.attribution.osm, copy.attribution.openfreemap, copy.attribution.gibs]
+const BASE = [...FLAT, copy.attribution.gibsDaily]
 const SENTINEL = (year: number) => `Contains modified Copernicus Sentinel data ${year}`
 
 describe('the attribution control of createMap', () => {
-  it('credits OpenStreetMap, OpenFreeMap and NASA GIBS, and the terrain tiles at tier 3 only', () => {
+  it('credits OpenStreetMap, OpenFreeMap and NASA GIBS, the daily picture from tier 2 and the terrain tiles at tier 3 only', () => {
     expect(build().attribution!.options.compact).toBe(true) // the fold logic depends on it
+    expect(credits(build(1))).toEqual(FLAT)
     expect(credits(build(2))).toEqual(BASE)
     expect(credits(build(3))).toEqual([...BASE, copy.attribution.terrain])
   })
@@ -204,5 +222,66 @@ describe('setContextCredit on a removed map', () => {
     const log = [...m.log]
     expect(() => setContextCredit(m, false)).not.toThrow()
     expect(m.log).toEqual(log)
+  })
+})
+
+describe("the night shade of createMap's map", () => {
+  const FIVE_MINUTES = 300_000
+  const put = (m: FakeMapView) => {
+    const set = { dusk: vi.fn(), night: vi.fn() }
+    m.sources.set('gs-dusk', { setData: set.dusk })
+    m.sources.set('gs-night', { setData: set.night })
+    return set
+  }
+  const fake = (tier?: Tier) => {
+    vi.useFakeTimers()
+    return build(tier)
+  }
+  // The maps go first, while their timers are still the fake clock's.
+  afterEach(() => {
+    made.splice(0).forEach((m) => m.remove())
+    vi.useRealTimers()
+  })
+
+  it('gives both sources a new shade every five minutes, and not before', () => {
+    const set = put(fake())
+    vi.advanceTimersByTime(FIVE_MINUTES - 1)
+    expect(set.dusk).not.toHaveBeenCalled()
+    vi.advanceTimersByTime(1)
+    expect([set.dusk.mock.calls.length, set.night.mock.calls.length]).toEqual([1, 1])
+    vi.advanceTimersByTime(FIVE_MINUTES)
+    expect([set.dusk.mock.calls.length, set.night.mock.calls.length]).toEqual([2, 2])
+  })
+
+  it('draws the night side into the dusk and the deep night into the night, as of that time', () => {
+    vi.setSystemTime(new Date('2026-11-03T06:00:00Z'))
+    const set = put(fake(3))
+    vi.advanceTimersByTime(FIVE_MINUTES)
+    const then = new Date('2026-11-03T06:05:00Z')
+    expect(set.dusk).toHaveBeenCalledWith(nightShade(then, 0))
+    expect(set.night).toHaveBeenCalledWith(nightShade(then, -12))
+  })
+
+  it('skips a tick while a style reload has taken the sources away, and carries on when they are back', () => {
+    const m = fake()
+    expect(() => vi.advanceTimersByTime(FIVE_MINUTES)).not.toThrow() // no source yet: nothing to set
+    const set = put(m)
+    vi.advanceTimersByTime(FIVE_MINUTES)
+    expect(set.dusk).toHaveBeenCalledTimes(1)
+  })
+
+  it('stops when the map is removed', () => {
+    const m = fake()
+    const set = put(m)
+    expect(vi.getTimerCount()).toBe(1)
+    m.remove()
+    expect(vi.getTimerCount()).toBe(0)
+    vi.advanceTimersByTime(3 * FIVE_MINUTES)
+    expect(set.dusk).not.toHaveBeenCalled()
+  })
+
+  it('does not start on a flat map (tier 1), which has no night side', () => {
+    fake(1)
+    expect(vi.getTimerCount()).toBe(0)
   })
 })
