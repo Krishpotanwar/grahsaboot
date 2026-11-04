@@ -154,6 +154,12 @@
   visibility: hidden;
   pointer-events: none;
 }
+/* MapLibre's open credit box (.maplibregl-compact-show) sets visibility: visible on itself, which beats the hidden stage's own and
+   showed a white box through every page that has no map (above the page's background, under its content). One more class than its
+   rule, so this wins whatever the stylesheet order. */
+.map-stage[data-layout='hidden'] .maplibregl-ctrl-attrib {
+  visibility: hidden;
+}
 /* hidden shares the globe's box: the map is often created before the first layout is set, and its start zoom is sized from that box. The band is 55% of the screen but never under 256 px (a landscape phone would give the controls ~135 px); GlobeScreen's top margin uses the same 320 px. */
 .map-stage[data-layout='globe'],
 .map-stage[data-layout='hidden'] {

@@ -607,6 +607,42 @@ test('a browser with no MediaRecorder gets no Save as video button and nothing b
   await expect(picture(page)).toBeVisible()
 })
 
+// The map behind the page is hidden on every page that is not about the map (a device that can build one still builds it), and its
+// credit must be hidden with it. MapLibre's open credit box sets `visibility: visible` on itself, which used to beat the hidden
+// stage's own: a white box showed through the page, on a phone right where the Save as video button scrolls past.
+for (const tier of [1, 3]) {
+  test(`at tier ${tier} the hidden map's credit stays hidden on the time-lapse page, and is there again where the map shows`, async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width: 390, height: 844 })
+    // Pinned in storage, not in the address: the home link drops the address's tier, and a map that is not pinned is rebuilt one
+    // tier lower when its frames are slow (a software renderer's are), which would swap the credit under this test.
+    await page.addInitScript((t) => localStorage.setItem('gs-tier-override', String(t)), tier)
+    await page.goto(`/explore?${QUERY}`)
+    const credit = page.locator('.maplibregl-ctrl-attrib')
+    // An engine with no WebGL2 builds no map (the page falls back to tier 0): there is no credit, and so none to see.
+    if (!(await page.evaluate(() => !!document.createElement('canvas').getContext('webgl2')))) {
+      await expect(credit).toBeHidden()
+      return
+    }
+    await expect(credit).toHaveCount(1, { timeout: 20_000 }) // the map is built behind the page
+    await expect(credit).toBeHidden()
+    await page.getByRole('link', { name: copy.nav.home }).click() // the globe: the same map, shown
+    await expect(credit).toBeVisible({ timeout: 15_000 })
+  })
+}
+
+test('on a phone that builds the map, the Save as video button and the year cards stay readable where the hidden map’s credit used to sit', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 390, height: 844 })
+  await loadAll(page, '&tier=2')
+  const type = await recordable(page)
+  // dead centre of the screen: the white box sat at 390 to 454 px down it, and the button (or a card) read at 1.09:1 on it
+  await (type ? saveVideo(page, type) : strip(page)).evaluate((el) => el.scrollIntoView({ block: 'center' }))
+  await axeInBothThemes(page)
+})
+
 // The WebM label is the long one ("Save as WebM video (some apps do not play it)"). Firefox gets it; Chromium only when it is made
 // to say no to MP4, as here. It does not fit one line at some widths, and then the button grows to two lines (it is never less than
 // 44 px high) instead of clipping its text.
