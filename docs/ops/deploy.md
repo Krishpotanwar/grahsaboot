@@ -1,13 +1,15 @@
 # Deploying GrahSaboot
 
-The app is one Cloudflare Worker, `grahsaboot`, serving the built site from `dist/` (static assets) and `/api/tle`. Live at
-https://grahsaboot.grahsaboot.workers.dev. Pushing to GitHub deploys nothing; a deploy is a command, run by the owner (or by
-someone the owner told to, for that deploy).
+The app is one Cloudflare Worker, `grahsaboot`, serving the built site from `dist/` (static assets) and `/api/tle`. Its address
+is https://grahsaboot.in (a Custom Domain: `routes` in `wrangler.jsonc`). The first address, https://grahsaboot.grahsaboot.workers.dev,
+stays on and answers every path with a permanent 301 to the same path and query on the own domain. Pushing to GitHub deploys
+nothing; a deploy is a command, run by the owner (or by someone the owner told to, for that deploy).
 
 ## One time
 
-`npx wrangler login` on the machine that deploys (browser approval). Nothing else is needed: the Worker has no secrets and no
-variables today (`wrangler.jsonc` has no `vars` and no cron trigger).
+`npx wrangler login` on the machine that deploys (browser approval). The zone `grahsaboot.in` must be on the same Cloudflare
+account as the Worker (the registrar's nameservers pointed at Cloudflare); the deploy then attaches the hostname from `routes`.
+Nothing else is needed: the Worker has no secrets and no variables today (`wrangler.jsonc` has no `vars` and no cron trigger).
 
 ## Each deploy
 
@@ -24,12 +26,20 @@ variables today (`wrangler.jsonc` has no `vars` and no cron trigger).
 
 ## Smoke checklist
 
-- Every route answers 200 with HTML: `/`, `/new`, `/limits`, `/privacy`, `/explore?lat=18.99135&lon=73.06575&name=Navi%20Mumbai%20airport`,
+- On https://grahsaboot.in, every route answers 200 with HTML: `/`, `/new`, `/limits`, `/privacy`, `/explore?lat=18.99135&lon=73.06575&name=Navi%20Mumbai%20airport`,
   and an unknown path such as `/i/anything` (the single page app's fallback). Not `/api/*`.
-- `/robots.txt` and `/sitemap.xml` answer with their own text (`User-agent: *`, and a `<urlset` of three pages), and `/og.png` is an
-  image (`content-type: image/png`, 1280 x 640, with "Contains modified Copernicus Sentinel data 2018" under the picture). A
+- The old address moves: `curl -sI https://grahsaboot.grahsaboot.workers.dev/explore` answers `301` with
+  `location: https://grahsaboot.in/explore` (every path does, `/api/tle` too, and the query is kept), while a hashed file under
+  `/assets/` (one the page's HTML names) is still answered 200 there, not moved. `curl -sI https://grahsaboot.in/ | grep -i content-security-policy`
+  prints the policy: the headers survive the Worker running first. That was seen under local `wrangler dev` and is not yet
+  checked in production: look at the first deploy.
+- `/robots.txt` and `/sitemap.xml` answer with their own text (`User-agent: *`, and a `<urlset` of three pages, all on
+  `https://grahsaboot.in`), and `/og.png` is an image (`content-type: image/png`, 1280 x 640, `grahsaboot.in` at the bottom left,
+  and "Contains modified Copernicus Sentinel data 2018, 2025" under the picture: one credit for each of the two years it shows). A
   missing file is answered with the app's HTML by the single page app's fallback, so look at the body, not only the status.
-- `/api/tle` returns a JSON array of 5 objects. `/api/nothing` is a JSON 404 `{"error":"NOT_FOUND"}`; `POST /api/tle` is 405.
+- `/api/tle` returns a JSON array of 5 objects. `/api/nothing` is a JSON 404 `{"error":"NOT_FOUND"}`; `POST /api/tle` is 405. On the
+  own domain, re-check that the Worker's `cache.put` works for `/api/tle` (the note on custom domains in TODOS.md, under "Put place
+  search behind the Worker with a cache and a second geocoder").
 - In a real browser, at 1440 px and 390 px: no page error and no console message about the content security policy; the
   satellites panel says `Live` (or `Orbits from ...` when it is on the snapshot). On a device that builds the globe (tier 2 and
   up) the page also asks NASA for the daily Earth's tiles, on every route (the map is built behind the pages that do not show it),
@@ -58,7 +68,8 @@ do.
 
 ## Roll back
 
-`npx wrangler rollback` returns to the previous version. Versions: `npx wrangler versions list`.
+`npx wrangler rollback` returns to the previous version. Versions: `npx wrangler versions list`. A browser that has followed the
+old address's 301 remembers it, so a rollback does not bring those visitors back to the old address.
 
 ## Logs
 
@@ -66,9 +77,13 @@ do.
 
 ## What the Worker does (and why)
 
-`/api/tle` answers from the edge cache. Past 0.8 s of waiting for CelesTrak (from some regions its origin never answers), it
+A request for the old address (`grahsaboot.grahsaboot.workers.dev`) is answered first, whatever its path, with a 301 to the same
+path and query on `config.siteOrigin`, `/api/tle` included. `wrangler.jsonc` runs the Worker first for every path except the
+hashed `/assets/*` (`run_worker_first: ["/*", "!/assets/*"]`), so the old address can be moved; the assets stay off the Worker
+because each Worker request counts toward the free plan's daily limit, and a page still open from the old address may ask for
+them. `/api/tle` answers from the edge cache. Past 0.8 s of waiting for CelesTrak (from some regions its origin never answers), it
 answers from the bundled snapshot with `x-gs-stale: 1` and lets the refresh finish in the background for the next visitor, so
-nobody waits on a spinner. Everything else goes to the static assets. Its responses carry `X-Content-Type-Options: nosniff`.
+nobody waits on a spinner. Everything else goes to the static assets. Its JSON answers carry `X-Content-Type-Options: nosniff`.
 
 ## Headers and the content security policy
 

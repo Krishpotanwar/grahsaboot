@@ -3,9 +3,9 @@
 **Satellite proof for any place.**
 _Grah_ (ग्रह) means planet. _Saboot_ (सबूत) means proof.
 
-[![The GrahSaboot globe with live satellites](docs/screenshots/globe.png)](https://grahsaboot.grahsaboot.workers.dev)
+[![The GrahSaboot globe with live satellites](docs/screenshots/globe.png)](https://grahsaboot.in)
 
-**Try it now:** <https://grahsaboot.grahsaboot.workers.dev> (free, no sign-in)
+**Try it now:** <https://grahsaboot.in> (free, no sign-in)
 
 [![A 24-second silent preview of the GrahSaboot video, on a loop: the six-step diagram, a before and after swipe at the Navi Mumbai airport, the report's "What we measured" block, and a real case replayed, the Kakhovka dam in June 2023, with the fingerprint of each photo.](docs/media/grahsaboot-preview.gif)](docs/media/grahsaboot-explainer.mp4)
 
@@ -454,7 +454,7 @@ You do **not** need any settings to run the site. Every service address has a pu
 | `VITE_STYLE_DARK`, `VITE_STYLE_LIGHT` | The map drawing styles                                                     | OpenFreeMap dark and positron                 |
 | `VITE_GIBS_TILES`                     | The globe pictures                                                         | NASA GIBS Blue Marble                         |
 | `VITE_GIBS_DAILY`                     | The picture of the Earth on the globe, one for each day                    | NASA GIBS VIIRS (NOAA-21), true colour        |
-| `VITE_SITE_ORIGIN`                    | The site's address on the saved video; the link-preview files must match   | `https://grahsaboot.grahsaboot.workers.dev`   |
+| `VITE_SITE_ORIGIN`                    | The site's address on the saved video; the link-preview files must match   | `https://grahsaboot.in`                       |
 | `VITE_TERRAIN_TILES`                  | 3D terrain                                                                 | AWS Terrain Tiles                             |
 | `VITE_CONTEXT_IMAGERY=0`              | Builds the site **without** the satellite view (`npm run build:nocontext`) | on                                            |
 
