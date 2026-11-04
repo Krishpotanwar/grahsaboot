@@ -56,6 +56,27 @@ describe('copy', () => {
   it('credits the daily globe picture beside the Blue Marble', () => {
     expect(copy.attribution.gibsDaily).toBe('NASA GIBS VIIRS daily')
   })
+  it('words the latest picture of a searched place the way the design does, as a catalogue picture and not a clear view', () => {
+    expect(copy.sats.latest).toBe('Latest picture here')
+    expect(copy.sats.latestValue('S2B_43QBB_20261028_0_L2A', '2026-10-28')).toBe('28 Oct 2026 · Sentinel-2B')
+    expect(copy.sats.latestNote(12)).toBe(
+      'Clouds over its whole tile: 12%. A catalogue picture: this place may be under cloud in it.',
+    )
+    expect(copy.sats.latestNone).toBe('No picture of this area in the last 30 days.')
+  })
+  it("names the satellite from either catalogue's scene id, and gives only the caution when the cloud figure is unknown", () => {
+    expect(
+      copy.sats.latestValue('S2C_MSIL2A_20261102T054001_R005_T43QBB_20261102T105210', '2026-11-02'),
+    ).toBe('2 Nov 2026 · Sentinel-2C')
+    expect(copy.sats.latestValue('LC09_L2SP_144047_20261102', '2026-11-02')).toBe('2 Nov 2026 · Sentinel-2')
+    // never a made-up figure: it would read as a measured one
+    expect(copy.sats.latestNote(null)).toBe('A catalogue picture: this place may be under cloud in it.')
+  })
+  it('tells the privacy page that picking a place on the globe asks the Earth Search catalogue about a coarse box', () => {
+    const privacy = copy.pages.privacy.items.join(' ')
+    expect(privacy).toContain('picking a place on the globe asks the Earth Search catalogue')
+    expect(privacy).toContain('a coarse box around it')
+  })
   it('captions a photo without a clear-view figure until the check has one', () => {
     expect(flow.workbench.caption('10 Jan 2025', 100)).toBe(
       '10 Jan 2025 · Sentinel-2 · 10 m · 100% clear view',

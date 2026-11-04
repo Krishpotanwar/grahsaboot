@@ -2,6 +2,11 @@ import type { Issue } from '../geo/aoi.ts'
 import { fmtDate } from '../lib/format.ts'
 
 const km = (v?: number) => (v ?? 0).toFixed(1)
+/**
+ * "Sentinel-2B" from an id such as S2B_43QBB_20180222_0_L2A (or a Planetary Computer id); plain "Sentinel-2" when it names no unit.
+ * Here, not in copy-explore.ts: that file reads `copy` as it loads, so this one cannot import it back.
+ */
+export const satellite = (id: string) => `Sentinel-2${/^S2([ABC])_/.exec(id)?.[1] ?? ''}`
 
 export const copy = {
   app: {
@@ -77,6 +82,13 @@ export const copy = {
     nextLook: (place: string) => `Next look at ${place}`,
     estimated: 'Estimated from orbit data. A pass is not a usable photo; clouds can block it.',
     noPass: 'No pass in the next 10 days',
+    latest: 'Latest picture here',
+    /** "28 Oct 2026 · Sentinel-2B": the day the catalogue dates the scene (`date` is YYYY-MM-DD) and the unit its id names. */
+    latestValue: (sceneId: string, date: string) => `${fmtDate(date)} · ${satellite(sceneId)}`,
+    /** The figure is for the whole tile, not the place. A scene with no figure gets the caution alone: never a made-up number. */
+    latestNote: (cloud: number | null) =>
+      `${cloud === null ? '' : `Clouds over its whole tile: ${cloud}%. `}A catalogue picture: this place may be under cloud in it.`,
+    latestNone: 'No picture of this area in the last 30 days.',
     position: (lat: number, lon: number) =>
       `${Math.abs(lat).toFixed(1)}°${lat >= 0 ? 'N' : 'S'} ${Math.abs(lon).toFixed(1)}°${lon >= 0 ? 'E' : 'W'}`,
   },
@@ -124,6 +136,7 @@ export const copy = {
         'Map tiles come from OpenFreeMap, NASA GIBS and AWS; those requests reveal your IP address and the area you are viewing.',
         'Satellite photos are read directly from public Sentinel-2 files on Amazon Web Services. Those requests reveal an approximate area, never your name or email.',
         'The optional satellite view in the outline step asks the Earth Search catalogue for recent photos of a coarse version of the area on your map (Planetary Computer is the fallback) and reads one of them from the same public files. It starts when you switch it on, or by itself when you left it on last time.',
+        'While the Live satellites panel shows, picking a place on the globe asks the Earth Search catalogue (Planetary Computer is the fallback) for recent satellite pictures of a coarse box around it, rounded to a tenth of a degree. The request reveals that approximate area, never your name or email.',
         'The Look closer links in the outline step and the workbench open Google Street View and Google Earth in a new tab. Nothing is sent to Google until you click one. A click sends the middle of your outline, as latitude and longitude, to Google; what Google does with it is set by its own privacy policy.',
         'Satellite positions come through our server from CelesTrak; nothing about you is sent.',
       ],

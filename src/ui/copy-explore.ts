@@ -1,9 +1,7 @@
-import { copy } from './copy.ts'
+import { copy, satellite } from './copy.ts'
 
 // Not copy-flow.ts: its words are a 50 KB chunk, and this page is the one that is careful with a visitor's data.
 const clear = (pct: number) => `${pct}% clear`
-/** "Sentinel-2B" from an id such as S2B_43QBB_20180222_0_L2A (or a Planetary Computer id); plain "Sentinel-2" when it names no unit. */
-const satellite = (id: string) => `Sentinel-2${/^S2([ABC])_/.exec(id)?.[1] ?? ''}`
 
 // The words of the time-lapse screen ("Watch it change"): plain, no verdict word and no dash used as punctuation
 // (src/ui/copy-explore.test.ts). The page title is `copy.titles.explore`, beside the other titles, because the shell that

@@ -1,5 +1,8 @@
-import { expect, test } from '@playwright/test'
+import AxeBuilder from '@axe-core/playwright'
+import { expect, test, type Locator, type Page, type Route } from '@playwright/test'
 import { copy } from '../../src/ui/copy.ts'
+import { fixtureItem, itemId } from '../fixtures/scene.ts'
+import { CORS } from './helpers.ts'
 
 test.use({ viewport: { width: 1440, height: 900 } })
 
@@ -113,4 +116,182 @@ test('marks satellites, hides the far side, draws the next-pass track in accent 
       ),
     )
     .toEqual([40697])
+})
+
+// "Latest picture here": the newest Sentinel-2 scene that holds the picked place, from the last 30 days of the catalogue. The e2e build
+// sends the search to the fixture server (VITE_STAC_URL), which holds no scene near NOW, so the cases above see its "none" line;
+// these cases answer the search themselves.
+const FIXTURE = 'http://127.0.0.1:4300'
+const AXE_TAGS = ['wcag2a', 'wcag2aa', 'wcag21aa', 'wcag22aa']
+const scene = (date: string, cloud: number, over: object = {}) => ({
+  ...fixtureItem(FIXTURE, { date, scl: () => 5, roof: false, cloud }),
+  ...over,
+})
+/** A scene of the next tile east: the search widens its box to a tenth of a degree, so it comes back although it does not hold the place. */
+const NEXT_TILE = {
+  type: 'Polygon',
+  coordinates: [
+    [
+      [79.2, 21.0],
+      [79.6, 21.0],
+      [79.6, 21.3],
+      [79.2, 21.3],
+      [79.2, 21.0],
+    ],
+  ],
+}
+/** Scenes, or the status to fail with (a 4xx is neither retried nor sent to the fallback catalogue, so it fails at once). */
+const reply = (answer: object[] | number) =>
+  typeof answer === 'number'
+    ? { status: answer, headers: CORS, body: '{}' }
+    : {
+        status: 200,
+        headers: { ...CORS, 'content-type': 'application/geo+json' },
+        json: { type: 'FeatureCollection', features: answer, links: [] },
+      }
+/** Answers the page's catalogue search, after `gate` if given; returns the bodies the page sent. */
+async function catalogue(page: Page, answer: object[] | number, gate?: Promise<unknown>) {
+  const sent: Array<Record<string, unknown>> = []
+  await page.route('**/stac/search', async (route) => {
+    sent.push(route.request().postDataJSON())
+    await gate
+    await route.fulfill(reply(answer))
+  })
+  return sent
+}
+async function pick(page: Page, coords = '21.1458, 79.0882') {
+  await page.getByLabel(copy.search.label).fill(coords)
+  await page.getByRole('button', { name: copy.search.submit }).click()
+}
+const panelOf = (page: Page) => page.getByRole('region', { name: copy.sats.title })
+/** The line's own box (caption, value, note), found by its caption. */
+const lineOf = (page: Page) => panelOf(page).getByText(copy.sats.latest, { exact: true }).locator('..')
+/** True when a live region, a status or an alert holds it: then a late answer would be read out. */
+const announced = (line: Locator) =>
+  line.evaluate((el) => !!el.closest('[aria-live], [role="status"], [role="alert"]'))
+const value = (date: string) => copy.sats.latestValue(itemId(date), date)
+/** A mark on the page's window, gone if the page reloads: a failed or dropped search must never reload the tab (main.tsx does that for a missing page file). */
+const mark = (page: Page) => page.evaluate(() => ((window as any).__kept = true))
+const kept = (page: Page) => page.evaluate(() => (window as any).__kept === true)
+
+test('shows the newest picture that holds the place, with its cloud note, outside the live region', async ({
+  page,
+}) => {
+  await page.clock.setFixedTime(NOW)
+  const sent = await catalogue(page, [
+    scene('2026-10-04', 61, { geometry: NEXT_TILE }), // the newest, but of the next tile
+    scene('2026-09-30', 12.4),
+    scene('2026-09-12', 3),
+  ])
+  await page.goto('/?tier=0')
+  await pick(page)
+  const panel = panelOf(page)
+  await expect(panel.getByText(value('2026-09-30'))).toBeVisible()
+  await expect(panel.getByText(copy.sats.latestNote(12))).toBeVisible()
+  await expect(panel.getByText(value('2026-10-04'))).toHaveCount(0)
+  // it asked for the last 30 days, over a box the search widened to a tenth of a degree round the place
+  expect(sent).toHaveLength(1)
+  expect(sent[0]).toMatchObject({
+    datetime: '2026-09-05T00:00:00Z/2026-10-05T23:59:59Z',
+    bbox: [79, 21.1, 79.1, 21.2],
+  })
+  expect(await announced(lineOf(page))).toBe(false)
+  await expect(panel.locator('[aria-live="polite"]').getByText(/^Next look at/)).toBeVisible() // the check can see a live region
+})
+
+test('says Loading under its caption while the catalogue answers, then that no picture was taken in 30 days', async ({
+  page,
+}) => {
+  await page.clock.setFixedTime(NOW)
+  let open!: () => void
+  await catalogue(page, [], new Promise<void>((r) => (open = r)))
+  await page.goto('/?tier=0')
+  await pick(page)
+  await expect(lineOf(page).getByText(copy.common.loading)).toBeVisible()
+  open()
+  await expect(lineOf(page).getByText(copy.sats.latestNone)).toBeVisible()
+  await expect(lineOf(page).getByText(copy.common.loading)).toHaveCount(0)
+  await expect(lineOf(page).getByText(copy.sats.latestNote(null))).toHaveCount(0) // no note without a picture
+  expect(await announced(lineOf(page))).toBe(false)
+})
+
+test('shows no line at all, and no error, when the catalogue search fails', async ({ page }) => {
+  await page.clock.setFixedTime(NOW)
+  const sent = await catalogue(page, 400)
+  await page.goto('/?tier=0')
+  await mark(page)
+  await pick(page)
+  const panel = panelOf(page)
+  await expect(panel.getByText(/^Next look at/)).toBeVisible() // the rest of the panel is as it was
+  await expect.poll(() => sent.length).toBe(1)
+  await expect(panel.getByText(copy.sats.latest, { exact: true })).toHaveCount(0)
+  await expect(panel.getByText(copy.sats.latestNone)).toHaveCount(0) // a failure is not "no picture"
+  expect(await kept(page)).toBe(true) // and it did not reload the tab, which would also have cleared the line
+})
+
+// The line needs the catalogue and not the orbits: it shows under the panel's own loading or unavailable line.
+for (const [what, tle, line] of [
+  ['unavailable', (r: Route) => r.fulfill({ status: 503, body: '{}' }), copy.sats.unavailable],
+  ['still loading', () => {}, copy.sats.loading], // never answered
+] as const) {
+  test(`still shows the line when the orbit feed is ${what}`, async ({ page }) => {
+    await page.clock.setFixedTime(NOW)
+    await page.route('**/tle', tle)
+    await catalogue(page, [scene('2026-09-30', 12.4)])
+    await page.goto('/?tier=0')
+    await pick(page)
+    const panel = panelOf(page)
+    await expect(panel.getByText(line)).toBeVisible()
+    await expect(panel.getByText(value('2026-09-30'))).toBeVisible()
+    await expect(panel.getByText(/^Next look at/)).toHaveCount(0)
+    expect(await announced(lineOf(page))).toBe(false)
+  })
+}
+
+test('shows the line of the place picked last: the answer for the place left is ignored', async ({
+  page,
+}) => {
+  await page.clock.setFixedTime(NOW)
+  let release!: () => void
+  const held = new Promise<void>((r) => (release = r))
+  let handedBack = false
+  let n = 0
+  await page.route('**/stac/search', async (route) => {
+    if (++n > 1) return route.fulfill(reply([scene('2026-09-30', 12.4)]))
+    await held // the first place's answer waits until the second one is on screen
+    await route.fulfill(reply([scene('2026-09-12', 3)])).catch(() => {}) // the page has dropped that request
+    handedBack = true
+  })
+  await page.goto('/?tier=0')
+  await mark(page)
+  await pick(page)
+  await expect.poll(() => n).toBe(1)
+  await pick(page, '21.1500, 79.0900')
+  await expect(panelOf(page).getByText(value('2026-09-30'))).toBeVisible()
+  release()
+  await expect.poll(() => handedBack).toBe(true)
+  await page.waitForTimeout(250) // time for a stale answer to land, if one could
+  await expect(panelOf(page).getByText(value('2026-09-30'))).toBeVisible()
+  await expect(panelOf(page).getByText(value('2026-09-12'))).toHaveCount(0)
+  expect(await kept(page)).toBe(true) // dropping the first search did not reload the tab
+})
+
+test('passes axe in both themes with the line showing', async ({ page }) => {
+  await page.emulateMedia({ reducedMotion: 'reduce' })
+  await page.clock.setFixedTime(NOW)
+  await catalogue(page, [scene('2026-09-30', 12.4)])
+  await page.goto('/?tier=0')
+  await pick(page)
+  await expect(panelOf(page).getByText(copy.sats.latestNote(12))).toBeVisible()
+  const theme = () => page.locator('html').getAttribute('data-theme')
+  const seen = new Set<string | null>()
+  for (let i = 0; i < 2; i++) {
+    const before = await theme()
+    seen.add(before)
+    const results = await new AxeBuilder({ page }).withTags(AXE_TAGS).analyze()
+    expect(results.violations, JSON.stringify(results.violations, null, 2)).toEqual([])
+    await page.getByRole('button', { name: copy.nav.themeToggle }).click()
+    await expect.poll(theme).not.toBe(before)
+  }
+  expect(seen.size).toBe(2)
 })

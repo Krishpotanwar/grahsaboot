@@ -1,8 +1,12 @@
 import { useEffect, useId, useState } from 'react'
 import { placeLabel } from '../map/camera.ts'
 import type { Place } from '../search/nominatim.ts'
+import type { LatestPhoto } from '../sats/lastPhoto.ts'
 import type { PassSummary, SatPosition } from '../sats/useSatellites.ts'
 import { copy } from './copy.ts'
+
+/** The newest catalogue picture over the place: undefined while the search runs, null when there is none, 'failed' for no line at all. */
+type Latest = LatestPhoto | null | 'failed' | undefined
 
 // en-IN: the UI is English only, and Indian viewers see "IST" as in the approved mockup (other zones print GMT±n or UTC).
 const fmt = new Intl.DateTimeFormat('en-IN', {
@@ -47,6 +51,28 @@ export function SatellitesPanel({
       live = false
     }
   }, [place, status, passes])
+
+  const [latest, setLatest] = useState<Latest>(undefined)
+  useEffect(() => {
+    setLatest(undefined)
+    if (!place) return
+    const ac = new AbortController()
+    const show = (v: Latest) => {
+      if (!ac.signal.aborted) setLatest(v)
+    }
+    // import(): the search shares a chunk with proj4, and only a picked place needs it. Needs no orbits, so it ignores `status`.
+    // Not `import(...).then((m) => ...)`: Vite wraps that callback in its preload helper, and a failure inside it (an abort, a
+    // catalogue that is down) would be taken for a missing page file, which src/main.tsx answers by reloading the tab.
+    void (async () => {
+      try {
+        const { lastPhoto } = await import('../sats/lastPhoto.ts')
+        show(await lastPhoto(place.lon, place.lat, new Date(), undefined, ac.signal))
+      } catch {
+        show('failed')
+      }
+    })()
+    return () => ac.abort()
+  }, [place])
 
   const hot = next
     ?.flatMap((p) => p.times.slice(0, 1).map((t) => ({ norad: p.norad, name: p.name, time: t.time })))
@@ -116,6 +142,26 @@ export function SatellitesPanel({
           </div>
         )}
       </div>
+      {/* Outside the polite region above: a catalogue line that arrives late is never read out. */}
+      {place && latest !== 'failed' && (
+        <div className="mt-3 grid gap-1.5">
+          <p className="font-mono text-xs uppercase tracking-[0.14em] text-fg-2">{copy.sats.latest}</p>
+          <p className="text-[0.9375rem] font-medium">
+            {latest === undefined ? (
+              <span className="text-fg-2">{copy.common.loading}</span>
+            ) : latest ? (
+              copy.sats.latestValue(latest.sceneId, latest.date)
+            ) : (
+              copy.sats.latestNone
+            )}
+          </p>
+          {latest && (
+            <p className="mt-1.5 text-xs leading-[1.45] text-fg-2">
+              {copy.sats.latestNote(latest.tileCloudPct)}
+            </p>
+          )}
+        </div>
+      )}
     </section>
   )
 }
