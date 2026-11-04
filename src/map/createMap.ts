@@ -13,7 +13,7 @@ import { copy } from '../ui/copy.ts'
 import type { Theme } from '../ui/theme.ts'
 import { applyReadable, EXTRUSION, NIGHT } from './readable.ts'
 import type { Tier } from './tier.ts'
-import { nightShade, pageDaily } from './today.ts'
+import { GLOBE_END, nightShade, pageDaily } from './today.ts'
 
 setWorkerUrl(workerUrl)
 
@@ -25,8 +25,6 @@ const SHADES = [
 /** The terminator moves about a degree in four minutes; nothing animates, the shade is just drawn again. */
 const SHADE_REFRESH_MS = 300_000
 
-/** The zoom where the satellite picture of a place takes over and the globe layers are gone: they are hidden from here, so they load no tiles. */
-const GLOBE_END = 6
 /** `max` while the globe shows, nothing at `GLOBE_END`: the Blue Marble's curve, which every globe layer shares. */
 const globeFade = (max: number): Expr => ['interpolate', ['linear'], ['zoom'], 0, max, 4, max, GLOBE_END, 0]
 

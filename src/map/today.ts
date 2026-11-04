@@ -2,6 +2,13 @@ import { config } from '../config.ts'
 
 // "Earth today" on the globe: the latest finished daily NASA picture, and the night side shaded. Pure: no map, no DOM.
 
+/**
+ * The zoom where the satellite picture of a place takes over and the globe layers (Blue Marble, daily Earth, night shade) are gone: they are hidden
+ * from here, so they load no tiles, and the daily Earth's caption goes with them. It lives here and not in createMap.ts because the screen reads it,
+ * and createMap.ts imports MapLibre, which a device on tier 0 must never download (src/map/satLayers.ts).
+ */
+export const GLOBE_END = 6
+
 const DAY = 86_400_000
 const RAD = Math.PI / 180
 // shortcut: 29.5 h is inferred from one 20-minute poll plus geometry (a GIBS day runs date line to date line and is final about 05:30 UTC the next day); re-measure over a week, docs/ops/probes.md P20.

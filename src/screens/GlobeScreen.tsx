@@ -1,6 +1,6 @@
 import { Eye, EyeSlash } from '@phosphor-icons/react'
-import type { Marker } from 'maplibre-gl'
-import { lazy, Suspense, useEffect, useRef, useState } from 'react'
+import type { Map as MlMap, Marker } from 'maplibre-gl'
+import { lazy, Suspense, useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react'
 import { loadAccounts } from '../accounts/enabled.ts'
 import { EXAMPLES } from '../data/examples.ts'
 import { LOAD_MB } from '../explore/cost.ts'
@@ -17,7 +17,7 @@ import {
   uninstallSatLayers,
   updateSatLayers,
 } from '../map/satLayers.ts'
-import { pageDaily } from '../map/today.ts'
+import { GLOBE_END, pageDaily } from '../map/today.ts'
 import type { Place } from '../search/nominatim.ts'
 import { readSatsHidden, writeSatsHidden } from '../sats/hidden.ts'
 import { useSatellites } from '../sats/useSatellites.ts'
@@ -53,10 +53,33 @@ function EarthOn() {
   )
 }
 
+/**
+ * Whether the daily picture can be seen on `map`: the globe layers are hidden from GLOBE_END up (any view of a place), and a map not built yet shows nothing.
+ * It listens to `zoom`, not `zoomend`, so the caption goes with the picture and not when a flight to a searched place lands. React keeps this yes or no,
+ * not the zoom, so a flight or a pinch renders the screen once, where it crosses, and not on every frame.
+ */
+function useDailyVisible(map: MlMap | null): boolean {
+  const subscribe = useCallback(
+    (onChange: () => void) => {
+      map?.on('zoom', onChange)
+      return () => {
+        map?.off('zoom', onChange)
+      }
+    },
+    [map],
+  )
+  return useSyncExternalStore(
+    subscribe,
+    () => !!map && map.getZoom() < GLOBE_END,
+    () => false,
+  )
+}
+
 export default function GlobeScreen() {
   useMapLayout('globe')
   const { map, tier, setTierOverride, installLayers } = useMapStage()
   const desktop = useMediaQuery('(min-width: 1024px)')
+  const dailyVisible = useDailyVisible(map)
   const [place, setPlace] = useState<Place | null>(lastPlace)
   const [hot, setHot] = useState<number | null>(null)
   // Hiding takes the panel, markers, tracks and swaths away; the positions keep running, so showing them again needs no request.
@@ -222,8 +245,8 @@ export default function GlobeScreen() {
             {copy.map.staticNotice}
           </p>
         )}
-        {/* The daily picture is on the globe from tier 2: its caption sits here on a small screen, and over the globe on a large one. */}
-        {tier >= 2 && !desktop && <EarthOn />}
+        {/* The daily picture is on the globe from tier 2, while it can be seen: its caption sits here on a small screen, and over the globe on a large one. */}
+        {tier >= 2 && dailyVisible && !desktop && <EarthOn />}
         {(tier === 1 || tier === 2) && (
           <div className="flex items-center gap-3 text-sm text-fg-2">
             <span className="font-mono uppercase tracking-[0.06em]">{copy.map.lite}</span>
@@ -245,7 +268,7 @@ export default function GlobeScreen() {
               </div>
             )}
             {/* Bottom left, where nothing of MapLibre is; the globe under it still takes the pointer. At most 34ch wide, and narrower where the column is: 29rem is its own 24 px, a 16 px gap and the panel (352 px) with its offset from the edge (up to 72 px on a touch screen). */}
-            {tier >= 2 && desktop && (
+            {tier >= 2 && dailyVisible && desktop && (
               <div
                 className={`pointer-events-none absolute bottom-14 left-6 z-20 max-w-[min(34ch,calc(100%_-_29rem))] ${HALO}`}
               >

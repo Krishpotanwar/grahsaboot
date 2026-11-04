@@ -2,6 +2,7 @@ import AxeBuilder from '@axe-core/playwright'
 import { expect, test, type Locator, type Page } from '@playwright/test'
 import { readFileSync } from 'node:fs'
 import { LOAD_MB } from '../../src/explore/cost.ts'
+import { GLOBE_END } from '../../src/map/today.ts'
 import { copy } from '../../src/ui/copy.ts'
 import { explore } from '../../src/ui/copy-explore.ts'
 import { flow } from '../../src/ui/copy-flow.ts'
@@ -668,6 +669,46 @@ test('the caption is there at tier 3 too, where there is no lite-mode line', asy
   await expect(note(page)).toBeVisible()
   await expect(page.getByText(copy.map.lite)).toHaveCount(0)
 })
+
+// The caption names the daily picture, so it is on screen only while that picture can be seen: the globe layers are hidden from GLOBE_END
+// up, which is every place view, and the caption comes back when the view zooms out again. Both placements, over the globe and in the
+// text column.
+for (const [name, size] of [
+  ['desktop', { width: 1440, height: 900 }],
+  ['phone', { width: 390, height: 844 }],
+] as const) {
+  test(`the caption goes when the view is close enough that the daily picture has faded out, and comes back on zooming out (${name})`, async ({
+    page,
+    isMobile,
+  }) => {
+    test.skip(isMobile && name === 'desktop', 'a 1440 px wide emulated phone would need a ~9 MP canvas')
+    await page.emulateMedia({ reducedMotion: 'reduce' }) // the flight to a searched place is a jump
+    await page.clock.setFixedTime(NOW)
+    await page.setViewportSize(size)
+    await page.goto('/?tier=2')
+    test.skip(!(await hasWebgl2(page)), 'no WebGL2 in this engine')
+    await styleReady(page)
+    const zoomTo = (zoom: number) => page.evaluate((z) => (window as any).__gs.map.jumpTo({ zoom: z }), zoom)
+    const shown = async (yes: boolean) => {
+      for (const part of [caption(page), note(page)]) await expect(part).toHaveCount(yes ? 1 : 0)
+    }
+    await shown(true)
+    await zoomTo(GLOBE_END - 0.1) // the layers are still on the map, nearly faded
+    await shown(true)
+    await zoomTo(GLOBE_END) // hidden from here
+    await shown(false)
+    await zoomTo(GLOBE_END - 1)
+    await shown(true)
+    await expect(caption(page)).toBeVisible()
+    await page.getByLabel(copy.search.label).fill('21.1458, 79.0882') // a searched place: the map ends far past GLOBE_END
+    await page.getByRole('button', { name: copy.search.submit }).click()
+    await page.waitForFunction((end) => (window as any).__gs.map.getZoom() > end, GLOBE_END)
+    await shown(false)
+    await zoomTo(1)
+    await shown(true)
+    await expect(caption(page)).toBeVisible()
+  })
+}
 
 for (const [name, size] of [
   ['desktop', { width: 1440, height: 900 }],
