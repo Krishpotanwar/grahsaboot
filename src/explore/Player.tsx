@@ -241,7 +241,8 @@ export function Player({
       </p>
       {done && videoType && frames.length >= MIN_PLAY && (
         <div className="grid gap-2">
-          <div className="grid gap-2 sm:flex sm:items-center sm:gap-3">
+          {/* A flex column, not a grid: WebKit kept a grid's row one line high when a resize made the label wrap, until a repaint. */}
+          <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:gap-3">
             {making ? (
               <div className="flex items-center gap-3">
                 <p className="num">{copy.video.making(making.n, making.total)}</p>

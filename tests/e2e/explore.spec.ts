@@ -645,7 +645,8 @@ test('on a phone that builds the map, the Save as video button and the year card
 
 // The WebM label is the long one ("Save as WebM video (some apps do not play it)"). Firefox gets it; Chromium only when it is made
 // to say no to MP4, as here. It does not fit one line at some widths, and then the button grows to two lines (it is never less than
-// 44 px high) instead of clipping its text.
+// 44 px high) instead of clipping its text. The widths follow one another on one page, as when a person resizes a window or turns a
+// phone: WebKit once kept the row one line high after 414 to 390 px, which a page loaded afresh at each width never shows.
 const WIDTHS = [1440, 1024, 768, 700, 660, 641, 640, 639, 414, 390, 360, 320]
 test('the WebM label fits its button at every width: its text stays inside it and the button is at least 44 px high', async ({
   page,
