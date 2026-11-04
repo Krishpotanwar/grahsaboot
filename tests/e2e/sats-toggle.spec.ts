@@ -272,23 +272,27 @@ for (const [tier, name] of [
 }
 
 test('the choice is kept on the map screen too: hidden after a reload, nothing drawn', async ({ page }) => {
+  // A tier 2 map at 1440 px on the phone project (2.6 times the pixels, in software) took 17 s alone and over 60 s beside other
+  // workers, with the home screen still empty 5 s after the reload. test.slow() does not stretch the expect waits, so those are long.
+  test.slow()
+  const LONG = { timeout: 30_000 }
   await page.setViewportSize(SIZE.desktop)
   await page.goto('/?tier=2')
   test.skip(!(await hasWebgl2(page)), 'no WebGL2 in this engine')
   await page.waitForFunction(() => !!(window as any).__gs?.map?.getSource('gs-sat-track'))
   await hide(page)
   await page.reload()
-  await expect(showSwitch(page)).toBeVisible()
-  await page.waitForFunction(() => !!(window as any).__gs?.map?.getStyle())
-  await expect(page.locator('canvas.maplibregl-canvas')).toBeVisible()
+  await expect(showSwitch(page)).toBeVisible(LONG)
+  await page.waitForFunction(() => !!(window as any).__gs?.map?.getStyle(), undefined, LONG)
+  await expect(page.locator('canvas.maplibregl-canvas')).toBeVisible(LONG)
   await page.waitForTimeout(2500) // long enough for the first tick of positions and tracks
   await expect(markers(page)).toHaveCount(0)
   expect(await drawn(page)).toBe(false)
   await expect(panel(page)).toHaveCount(0)
 
   await show(page)
-  await expect(markers(page)).toHaveCount(5)
-  await expect.poll(() => drawn(page)).toBe(true)
+  await expect(markers(page)).toHaveCount(5, LONG)
+  await expect.poll(() => drawn(page), LONG).toBe(true)
 })
 
 // The installer of the layers re-applies them after a style reload; hidden, it must not, and shown again it must.

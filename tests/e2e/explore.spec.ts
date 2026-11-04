@@ -613,7 +613,15 @@ test('a browser with no MediaRecorder gets no Save as video button and nothing b
 for (const tier of [1, 3]) {
   test(`at tier ${tier} the hidden map's credit stays hidden on the time-lapse page, and is there again where the map shows`, async ({
     page,
-  }) => {
+  }, testInfo) => {
+    // The phone project draws tier 3 at 2.6 times the pixels, in software: a hosted runner is too slow for it (the satellites switch
+    // test skips there too). Beside other workers a laptop took 20 s of its 60 and then timed out, with the page still the route
+    // skeleton. test.slow() does not stretch the explicit waits below, so they are long themselves.
+    test.skip(
+      !!process.env.CI && testInfo.project.name === 'mobile' && tier === 3,
+      'a hosted runner draws the phone project at tier 3 too slowly',
+    )
+    test.slow()
     await page.setViewportSize({ width: 390, height: 844 })
     // Pinned in storage, not in the address: the home link drops the address's tier, and a map that is not pinned is rebuilt one
     // tier lower when its frames are slow (a software renderer's are), which would swap the credit under this test.
@@ -625,10 +633,10 @@ for (const tier of [1, 3]) {
       await expect(credit).toBeHidden()
       return
     }
-    await expect(credit).toHaveCount(1, { timeout: 20_000 }) // the map is built behind the page
-    await expect(credit).toBeHidden()
+    await expect(credit).toHaveCount(1, { timeout: 45_000 }) // the map is built behind the page
+    await expect(credit).toBeHidden({ timeout: 45_000 })
     await page.getByRole('link', { name: copy.nav.home }).click() // the globe: the same map, shown
-    await expect(credit).toBeVisible({ timeout: 15_000 })
+    await expect(credit).toBeVisible({ timeout: 45_000 })
   })
 }
 
