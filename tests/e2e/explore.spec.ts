@@ -562,6 +562,27 @@ test('a browser whose recorder fails says so, spoken and shown, keeps the button
   expect(files.count).toBe(0)
 })
 
+test('a recorder that hands over nothing says the video could not be made, never that it was saved, and gives no file', async ({
+  page,
+}) => {
+  await page.addInitScript(() => {
+    if (typeof MediaRecorder === 'undefined') return
+    // the real recorder, with nowhere to send its data: it stops having made nothing
+    const Silent = class extends MediaRecorder {}
+    Object.defineProperty(Silent.prototype, 'ondataavailable', { set() {} })
+    window.MediaRecorder = Silent
+  })
+  const type = await loadForVideo(page)
+  if (!type) return
+  const files = downloads(page)
+  await saveVideo(page, type).click()
+  await expect(spoken(page)).toHaveText(copy.video.failed, { timeout: 20_000 }) // once the recording has ended
+  await expect(shownLine(page, copy.video.failed)).toBeVisible()
+  await expect(saveVideo(page, type)).toBeFocused()
+  await expect(page.getByText(copy.video.saved)).toHaveCount(0)
+  expect(files.count).toBe(0)
+})
+
 test('a person who asked for less motion still gets Save as video: the video is theirs to ask for, and the page still does not move', async ({
   page,
 }) => {

@@ -158,7 +158,12 @@ async function record(
       rec.ondataavailable = (e) => {
         if (e.data.size) chunks.push(e.data)
       }
-      rec.onstop = () => resolve(new Blob(chunks, { type: o.type.split(';')[0] }))
+      rec.onstop = () => {
+        const video = new Blob(chunks, { type: o.type.split(';')[0] })
+        // A recorder that handed over no data (an engine that cannot record this canvas) has made no video: a failure, not a file to save.
+        if (video.size) resolve(video)
+        else fail(new Error('EMPTY'))
+      }
       let timer: ReturnType<typeof setInterval>
       const end = () => {
         clearInterval(timer)

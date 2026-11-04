@@ -358,6 +358,46 @@ describe('recording the time-lapse', () => {
     await expect(recordTimeLapse(frames(3), options())).rejects.toThrow('NotSupportedError')
     expect(video().tracks[0]!.stop).toHaveBeenCalled()
   })
+
+  // Some engines cannot record this canvas and hand over no data (a detached canvas in Safari): a file of 0 bytes is no video, so it
+  // is a failure (the player says "This browser could not make the video."), never something to share or save.
+  const silentRecorder = (emptyEvent: boolean) =>
+    class extends FakeRecorder {
+      override stop() {
+        this.state = 'inactive'
+        if (emptyEvent) this.ondataavailable?.({ data: new Blob([]) })
+        this.onstop?.()
+      }
+    }
+
+  it.each([
+    ['an empty data event', true],
+    ['no data event at all', false],
+  ])(
+    'rejects with EMPTY, not with a file of 0 bytes, when the recorder ends with %s',
+    async (_what, emptyEvent) => {
+      const { video } = browser()
+      vi.stubGlobal('MediaRecorder', silentRecorder(emptyEvent))
+      const done = recordTimeLapse(frames(3), options())
+      const failed = expect(done).rejects.toThrow('EMPTY')
+      await vi.advanceTimersByTimeAsync(END)
+      await failed
+      expect(video().tracks[0]!.stop).toHaveBeenCalled()
+    },
+  )
+
+  it('rejects at once when the recorder stops by itself with nothing, and draws no more', async () => {
+    const { video } = browser()
+    vi.stubGlobal('MediaRecorder', silentRecorder(false))
+    const done = recordTimeLapse(frames(3), options())
+    const failed = expect(done).rejects.toThrow('EMPTY')
+    await vi.advanceTimersByTimeAsync(500)
+    FakeRecorder.made[0]!.stop()
+    await failed
+    const drawn = video().context.drawImage.mock.calls.length
+    await vi.advanceTimersByTimeAsync(2 * PACE_MS)
+    expect(video().context.drawImage.mock.calls.length).toBe(drawn)
+  })
 })
 
 describe('giving the video to the person', () => {
