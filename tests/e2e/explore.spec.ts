@@ -606,3 +606,42 @@ test('a browser with no MediaRecorder gets no Save as video button and nothing b
   await expect(page.getByText(copy.video.note)).toHaveCount(0)
   await expect(picture(page)).toBeVisible()
 })
+
+// The WebM label is the long one ("Save as WebM video (some apps do not play it)"). Firefox gets it; Chromium only when it is made
+// to say no to MP4, as here. It does not fit one line at some widths, and then the button grows to two lines (it is never less than
+// 44 px high) instead of clipping its text.
+const WIDTHS = [1440, 1024, 768, 700, 660, 641, 640, 639, 414, 390, 360, 320]
+test('the WebM label fits its button at every width: its text stays inside it and the button is at least 44 px high', async ({
+  page,
+}) => {
+  await page.addInitScript(() => {
+    if (typeof MediaRecorder === 'undefined') return
+    const supported = MediaRecorder.isTypeSupported.bind(MediaRecorder)
+    MediaRecorder.isTypeSupported = (t) => !t.includes('mp4') && supported(t)
+  })
+  const type = await loadForVideo(page)
+  if (!type) return
+  expect(type).toMatch(/^video\/webm/) // the label under test
+  const button = saveVideo(page, type)
+  for (const width of WIDTHS) {
+    await page.setViewportSize({ width, height: 900 })
+    const fit = await button.evaluate((b) => {
+      const box = b.getBoundingClientRect()
+      const range = document.createRange()
+      range.selectNodeContents(b)
+      const lines = [...range.getClientRects()]
+      return {
+        height: box.height,
+        clipped: b.scrollHeight > b.clientHeight || b.scrollWidth > b.clientWidth,
+        above: Math.min(...lines.map((l) => l.top - box.top)),
+        below: Math.min(...lines.map((l) => box.bottom - l.bottom)),
+        beside: Math.min(...lines.flatMap((l) => [l.left - box.left, box.right - l.right])),
+      }
+    })
+    expect(fit.height, `${width}px: the button is at least 44 px high`).toBeGreaterThanOrEqual(44)
+    expect(fit.clipped, `${width}px: nothing overflows the button`).toBe(false)
+    expect(fit.above, `${width}px: room above the text`).toBeGreaterThanOrEqual(4)
+    expect(fit.below, `${width}px: room below the text`).toBeGreaterThanOrEqual(4)
+    expect(fit.beside, `${width}px: room beside the text`).toBeGreaterThanOrEqual(4)
+  }
+})

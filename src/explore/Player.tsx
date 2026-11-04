@@ -250,7 +250,13 @@ export function Player({
                 </Button>
               </div>
             ) : (
-              <Button ref={saveButton} onClick={saveVideo} className="w-full sm:w-auto">
+              // The WebM label (Firefox) is long and may need two lines: this button, and only this one, grows to fit them (never
+              // under 44 px) instead of clipping its text. One line is the same 44 px as the kit's.
+              <Button
+                ref={saveButton}
+                onClick={saveVideo}
+                className="h-auto min-h-11 w-full py-2 text-balance sm:w-auto"
+              >
                 {videoType.startsWith('video/webm') ? copy.video.saveWebm : copy.video.save}
               </Button>
             )}
