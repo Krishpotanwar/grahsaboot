@@ -26,13 +26,28 @@ variables today (`wrangler.jsonc` has no `vars` and no cron trigger).
 
 - Every route answers 200 with HTML: `/`, `/new`, `/limits`, `/privacy`, `/explore?lat=18.99135&lon=73.06575&name=Navi%20Mumbai%20airport`,
   and an unknown path such as `/i/anything` (the single page app's fallback). Not `/api/*`.
+- `/robots.txt` and `/sitemap.xml` answer with their own text (`User-agent: *`, and a `<urlset` of three pages), and `/og.png` is an
+  image (`content-type: image/png`, 1280 x 640, with "Contains modified Copernicus Sentinel data 2018" under the picture). A
+  missing file is answered with the app's HTML by the single page app's fallback, so look at the body, not only the status.
 - `/api/tle` returns a JSON array of 5 objects. `/api/nothing` is a JSON 404 `{"error":"NOT_FOUND"}`; `POST /api/tle` is 405.
 - In a real browser, at 1440 px and 390 px: no page error and no console message about the content security policy; the
-  satellites panel says `Live` (or `Orbits from ...` when it is on the snapshot).
+  satellites panel says `Live` (or `Orbits from ...` when it is on the snapshot). On a device that builds the globe (tier 2 and
+  up) the page also asks NASA for the daily Earth's tiles, on every route (the map is built behind the pages that do not show it),
+  and the browser logs a red 404 for each tile NASA does not have (roughly a fifth to two fifths of them). That is NASA's data:
+  expected, not a regression. Any other red line is a regression.
 - The eye button next to "Start an investigation" hides the satellites panel and shows it again, and the choice survives a reload.
+- On the globe (tier 2 and up) a caption reads "Earth on <date>", in capitals (a day or two back, never today), with its note
+  ("From the VIIRS instrument on NOAA-21, served by NASA GIBS ... For looking."). It goes when the view zooms in to a place.
+- Search a place (`Nagpur`, or `21.1458, 79.0882`): the Live satellites panel shows "Latest picture here", in capitals, and in a few
+  seconds a date and a satellite (for example "28 Oct 2026 · Sentinel-2B") with "A catalogue picture: this place may be under cloud
+  in it.", or "No picture of this area in the last 30 days." Either is a pass. No line at all means the catalogue could not be asked.
 - The time-lapse opens (the `/explore` address above, then "Load the pictures"): six pictures, 2021 to 2026, appear in about 20 s,
-  play by themselves, and the console stays quiet. Before the first picture the start screen shows a small line drawing of six
-  prints; it goes when the first picture is drawn.
+  play by themselves, and no page error shows (the NASA 404 lines above are expected). Before the first picture the start screen
+  shows a small line drawing of six prints; it goes when the first picture is drawn.
+- "Save as video" (in Firefox "Save as WebM video (some apps do not play it)") makes a short video: the page says "Making the
+  video, n of N", then "Video saved.", and a file named `grahsaboot-<lat>-<lon>.mp4` (`.webm` in Firefox) arrives, or the share
+  sheet opens on a phone. Play it: the pictures in order, each with its place, its date and satellite, the site's address and
+  "Contains modified Copernicus Sentinel data" on every frame.
 - Open the Google Earth older-photos link once from Look closer; if the history timeline does not open, remove the link (the plain Google Earth link stays).
 - The worked example opens (`/new?example=navi-mumbai-airport`, then the review step's open button): both photos appear in
   about 10 s and the whole list of passes follows.

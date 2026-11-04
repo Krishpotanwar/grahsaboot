@@ -453,6 +453,8 @@ You do **not** need any settings to run the site. Every service address has a pu
 | `VITE_TLE_URL`                        | Where orbit data comes from                                                | `/api/tle` (in `npm run dev`: the saved copy) |
 | `VITE_STYLE_DARK`, `VITE_STYLE_LIGHT` | The map drawing styles                                                     | OpenFreeMap dark and positron                 |
 | `VITE_GIBS_TILES`                     | The globe pictures                                                         | NASA GIBS Blue Marble                         |
+| `VITE_GIBS_DAILY`                     | The picture of the Earth on the globe, one for each day                    | NASA GIBS VIIRS (NOAA-21), true colour        |
+| `VITE_SITE_ORIGIN`                    | The site's address on the saved video; the link-preview files must match   | `https://grahsaboot.grahsaboot.workers.dev`   |
 | `VITE_TERRAIN_TILES`                  | 3D terrain                                                                 | AWS Terrain Tiles                             |
 | `VITE_CONTEXT_IMAGERY=0`              | Builds the site **without** the satellite view (`npm run build:nocontext`) | on                                            |
 
@@ -542,11 +544,13 @@ flowchart TB
 
 - **No accounts and no database** on the live site. Your investigations and your theme choice stay in your browser.
 - **Place searches** go to OpenStreetMap Nominatim, only when you press Search (at most once a second).
-- **Map and globe pictures** come from OpenFreeMap, NASA GIBS and AWS. Those requests reveal your IP address and the area you are looking at.
+- **Map and globe pictures** come from OpenFreeMap, NASA GIBS and AWS. NASA GIBS also draws the daily picture of the Earth on the globe. Those requests reveal your IP address and the area you are looking at.
 - **Satellite photos** are read straight from public Sentinel-2 files on Amazon Web Services (with Microsoft's Planetary Computer and Azure as backup). Those requests reveal an approximate area, never your name or email.
 - **The satellite view** is off until you switch it on. A choice you made earlier is remembered and starts it again by itself. It asks the Earth Search catalogue about a coarse version of your map area and reads one recent photo.
 - **The Look closer links** (live since 23 October 2026) open Google Street View and Google Earth in a new tab. Nothing is sent to Google until you click one. A click sends the middle of your outline, as latitude and longitude, to Google; what Google does with it is set by its own privacy policy.
 - **Watch it change** (live since 24 October 2026) starts when you press its button or tap "Load the pictures". It asks the Earth Search catalogue (Planetary Computer is the fallback) about the 2 km square around your place, once for each year, and reads one picture a year. Nothing is saved.
+- **The latest picture of a place.** Each time the Live satellites panel starts to show a place you picked on the globe, it asks the Earth Search catalogue (Planetary Computer is the fallback) for recent satellite pictures of a coarse box around that place, rounded to a tenth of a degree. That includes picking the place, coming back to the globe and showing the satellites again. The request reveals that approximate area, never your name or email.
+- **Save as video** makes its file in your browser, from the pictures already on the page. Nothing is uploaded.
 - **Satellite positions** come through our Worker from CelesTrak. Nothing about you is sent to CelesTrak.
 - **Our host.** Cloudflare, which hosts the site, can see ordinary web request information, and the Worker's logs are switched on.
 
@@ -704,8 +708,8 @@ Sign-in with Google, saving, and a server re-check of every photo are written an
 
 ## Data and credits
 
-- **Photos:** contains modified Copernicus Sentinel data. Photos are found through Earth Search (run by Element 84) and Microsoft Planetary Computer, and read from public Sentinel-2 files on AWS and Azure.
-- **Globe pictures:** NASA GIBS, Blue Marble.
+- **Photos:** contains modified Copernicus Sentinel data. The same credit is drawn on every picture of the saved video and sits under the picture in link previews (`public/og.png`). Photos are found through Earth Search (run by Element 84) and Microsoft Planetary Computer, and read from public Sentinel-2 files on AWS and Azure.
+- **Globe pictures:** NASA GIBS: the Blue Marble, and the daily picture of the Earth (the VIIRS instrument on the NOAA-21 satellite).
 - **Maps:** map data © OpenStreetMap contributors; styles by OpenFreeMap and OpenMapTiles.
 - **Place search:** OpenStreetMap Nominatim.
 - **Orbit data:** CelesTrak.
