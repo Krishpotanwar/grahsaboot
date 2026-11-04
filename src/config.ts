@@ -3,7 +3,7 @@ const pick = (k: string, d: string) => env[k] || d
 
 export const config = {
   /** Where the site lives: link previews, the sitemap and the address on a shared video. */
-  siteOrigin: pick('VITE_SITE_ORIGIN', 'https://grahsaboot.grahsaboot.workers.dev'),
+  siteOrigin: pick('VITE_SITE_ORIGIN', 'https://grahsaboot.in'),
   stacUrl: pick('VITE_STAC_URL', 'https://earth-search.aws.element84.com/v1'),
   pcStacUrl: pick('VITE_PC_STAC_URL', 'https://planetarycomputer.microsoft.com/api/stac/v1'),
   pcSasUrl: pick(

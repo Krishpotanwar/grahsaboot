@@ -1,5 +1,6 @@
 import { readFileSync } from 'node:fs'
 import { afterEach, describe, expect, it, vi } from 'vitest'
+import { config } from '../src/config.ts'
 import worker from './index.ts'
 
 const SATS = JSON.parse(
@@ -97,5 +98,37 @@ describe('worker entry', () => {
     const res = await worker.fetch(new Request('https://app.example/new'), { ASSETS }, ctx)
     expect(await res.text()).toBe('<!doctype html>')
     expect(ASSETS.fetch).toHaveBeenCalledOnce()
+  })
+})
+
+const OLD = 'https://grahsaboot.grahsaboot.workers.dev'
+
+describe('the old workers.dev address', () => {
+  it('answers every path, /api/tle included, with a permanent move to the same path and query on the own domain', async () => {
+    const paths = [
+      '/',
+      '/explore?lat=18.99135&lon=73.06575&name=Navi%20Mumbai%20airport',
+      '/api/tle',
+      '/api/tle?x=1',
+      '/i/anything',
+      '/robots.txt',
+    ]
+    for (const path of paths) {
+      const res = await worker.fetch(new Request(`${OLD}${path}`), { ASSETS }, ctx)
+      expect(res.status, path).toBe(301)
+      expect(res.headers.get('location'), path).toBe(`${config.siteOrigin}${path}`)
+    }
+    expect(ASSETS.fetch).not.toHaveBeenCalled()
+  })
+  it('moves to another host, or it would loop', () => {
+    expect(new URL(config.siteOrigin).hostname).not.toBe(new URL(OLD).hostname)
+  })
+  it('leaves the own domain served as before', async () => {
+    const page = await worker.fetch(new Request(`${config.siteOrigin}/explore`), { ASSETS }, ctx)
+    expect(page.status).toBe(200)
+    expect(await page.text()).toBe('<!doctype html>')
+    const api = await worker.fetch(new Request(`${config.siteOrigin}/api/nothing`), { ASSETS }, ctx)
+    expect(api.status).toBe(404)
+    expect(await api.json()).toEqual({ error: 'NOT_FOUND' })
   })
 })

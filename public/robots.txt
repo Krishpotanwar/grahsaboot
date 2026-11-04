@@ -3,4 +3,4 @@ Allow: /
 Disallow: /i/
 Disallow: /dev/
 Disallow: /api/
-Sitemap: https://grahsaboot.grahsaboot.workers.dev/sitemap.xml
+Sitemap: https://grahsaboot.in/sitemap.xml

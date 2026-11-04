@@ -1,0 +1,24 @@
+import { readFileSync } from 'node:fs'
+import { describe, expect, it } from 'vitest'
+import { config } from '../../src/config.ts'
+
+// wrangler.jsonc is JSON with comments and trailing commas: drop both (never inside a string), then parse.
+const keepStrings = (_match: string, str?: string) => str ?? ''
+const wrangler = JSON.parse(
+  readFileSync('wrangler.jsonc', 'utf8')
+    .replace(/("(?:[^"\\]|\\.)*")|\/\/.*|\/\*[\s\S]*?\*\//g, keepStrings)
+    .replace(/("(?:[^"\\]|\\.)*")|,(?=\s*[}\]])/g, keepStrings),
+)
+
+// worker/index.test.ts proves what the Worker does with a request; these are the settings that decide which requests reach it.
+describe('wrangler.jsonc', () => {
+  it('serves the own domain as a Custom Domain', () => {
+    expect(wrangler.routes).toEqual([{ pattern: new URL(config.siteOrigin).hostname, custom_domain: true }])
+  })
+  it('keeps the old workers.dev address on: wrangler turns it off once routes exist, and the Worker moves it', () => {
+    expect(wrangler.workers_dev).toBe(true)
+  })
+  it('runs the Worker first for every path but the hashed assets: the old address can move, the assets cost no Worker request', () => {
+    expect(wrangler.assets.run_worker_first).toEqual(['/*', '!/assets/*'])
+  })
+})

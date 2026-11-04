@@ -1,3 +1,4 @@
+import { config } from '../src/config.ts'
 import { handleTle, type TleCache } from './tle.ts'
 
 interface Env {
@@ -16,6 +17,11 @@ const error = (status: number, code: string, headers: Record<string, string> = {
 // How long a visitor waits for the cache or CelesTrak before getting the bundled snapshot instead. From some Cloudflare
 // locations CelesTrak's origin never answers (522 after ~20 s), and nobody should stare at a spinner for that.
 const DEADLINE_MS = 800
+
+// The address the site had before its own domain. It stays switched on (wrangler.jsonc: workers_dev) only to move visitors,
+// links and search results to `config.siteOrigin`. wrangler's bundle has no Vite env, so that is always the default origin,
+// whatever VITE_SITE_ORIGIN a build sets.
+const OLD_HOST = 'grahsaboot.grahsaboot.workers.dev'
 
 /**
  * The daily ping that keeps a free Supabase project from being paused for inactivity. Inert until activation: Cloudflare
@@ -45,6 +51,10 @@ export async function keepAlive(
 export default {
   async fetch(req: Request, env: Env, ctx: { waitUntil(p: Promise<unknown>): void }): Promise<Response> {
     const url = new URL(req.url)
+    // The permanent move comes first and covers every path, /api/tle too. Hashed /assets/* never get here: wrangler.jsonc
+    // sends them straight to the assets, which a page still open from the old address may ask for.
+    if (url.hostname === OLD_HOST)
+      return Response.redirect(`${config.siteOrigin}${url.pathname}${url.search}`, 301)
     if (url.pathname === '/api/tle') {
       if (req.method !== 'GET' && req.method !== 'HEAD')
         return error(405, 'METHOD_NOT_ALLOWED', { allow: 'GET, HEAD' })
