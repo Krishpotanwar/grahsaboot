@@ -182,18 +182,19 @@ describe('an address that is no file', () => {
 })
 
 const OLD = 'https://grahsaboot.grahsaboot.workers.dev'
+// Shared by both moves: each must hold on every kind of path, /api/tle included.
+const PATHS = [
+  '/',
+  '/explore?lat=18.99135&lon=73.06575&name=Navi%20Mumbai%20airport',
+  '/api/tle',
+  '/api/tle?x=1',
+  '/i/anything',
+  '/robots.txt',
+]
 
 describe('the old workers.dev address', () => {
   it('answers every path, /api/tle included, with a permanent move to the same path and query on the own domain', async () => {
-    const paths = [
-      '/',
-      '/explore?lat=18.99135&lon=73.06575&name=Navi%20Mumbai%20airport',
-      '/api/tle',
-      '/api/tle?x=1',
-      '/i/anything',
-      '/robots.txt',
-    ]
-    for (const path of paths) {
+    for (const path of PATHS) {
       const res = await worker.fetch(new Request(`${OLD}${path}`), { ASSETS }, ctx)
       expect(res.status, path).toBe(301)
       expect(res.headers.get('location'), path).toBe(`${config.siteOrigin}${path}`)
@@ -231,10 +232,12 @@ describe('the old workers.dev address', () => {
 describe('plain http on the own domain', () => {
   const HOST = new URL(config.siteOrigin).hostname
 
-  it('answers with a permanent move to https, same path and query', async () => {
-    const res = await worker.fetch(new Request(`http://${HOST}/explore?x=1`), { ASSETS }, ctx)
-    expect(res.status).toBe(301)
-    expect(res.headers.get('location')).toBe(`https://${HOST}/explore?x=1`)
+  it('answers every path, /api/tle included, with a permanent move to https, same path and query', async () => {
+    for (const path of PATHS) {
+      const res = await worker.fetch(new Request(`http://${HOST}${path}`), { ASSETS }, ctx)
+      expect(res.status, path).toBe(301)
+      expect(res.headers.get('location'), path).toBe(`https://${HOST}${path}`)
+    }
     expect(ASSETS.fetch).not.toHaveBeenCalled()
   })
   it('serves https as before (a move here would loop)', async () => {
