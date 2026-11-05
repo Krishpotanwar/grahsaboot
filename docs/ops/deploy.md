@@ -101,13 +101,15 @@ it until a hard reload (Ctrl or Cmd + Shift + R), so tell anyone who sees a blan
 A request for the old address (`grahsaboot.grahsaboot.workers.dev`) is answered first, whatever its path, with a 301 to the same
 path and query on `config.siteOrigin`, `/api/tle` included. A plain-http request for the own domain is answered next with a 301 to
 the same path and query on https: the app needs a secure page (`crypto.randomUUID`, `crypto.subtle`), and this keeps that true
-whatever Cloudflare's "Always Use HTTPS" setting is. `wrangler.jsonc` runs the Worker first for every path except the
-fingerprinted files, the hashed `/assets/*` and the gallery's pictures `/gallery/*` (`run_worker_first: ["/*", "!/assets/*",
-"!/gallery/*"]`), so the old address can be moved; those stay off the Worker because each Worker request counts toward the free
-plan's daily limit, and a page still open from the old address may ask for the assets. `/api/tle` answers from the edge cache.
-Past 0.8 s of waiting for CelesTrak (from some regions its origin never answers), it answers from the bundled snapshot with
-`x-gs-stale: 1` and lets the refresh finish in the background for the next visitor, so nobody waits on a spinner. Everything else
-goes to the static assets. Its JSON answers carry `X-Content-Type-Options: nosniff`.
+whatever Cloudflare's "Always Use HTTPS" setting is; the fingerprinted files under `/assets/` and `/gallery/` never reach the
+Worker (`run_worker_first` in `wrangler.jsonc`), so they are not moved, and a page on https asks for them over https.
+`wrangler.jsonc` runs the Worker first for every path except the fingerprinted files, the hashed `/assets/*` and the gallery's
+pictures `/gallery/*` (`run_worker_first: ["/*", "!/assets/*", "!/gallery/*"]`), so the old address can be moved; those stay off
+the Worker because each Worker request counts toward the free plan's daily limit, and a page still open from the old address may
+ask for the assets. `/api/tle` answers from the edge cache. Past 0.8 s of waiting for CelesTrak (from some regions its origin
+never answers), it answers from the bundled snapshot with `x-gs-stale: 1` and lets the refresh finish in the background for the
+next visitor, so nobody waits on a spinner. Everything else goes to the static assets. Its JSON answers carry
+`X-Content-Type-Options: nosniff`.
 
 `not_found_handling` is `none`: the assets answer a name that is not there with a 404. The two excluded folders never reach the
 Worker, so a deleted hashed file or picture there is a real 404 and never the home page under the year-long header those folders
