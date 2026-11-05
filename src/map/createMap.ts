@@ -35,13 +35,17 @@ export const loadDailyTile: AddProtocolAction = async ({ url, headers }, abort) 
   const response = await fetch(real, { headers, signal: abort.signal })
   if (!response.ok) throw new AJAXError(response.status, response.statusText, real, await response.blob())
   const photo = await createImageBitmap(await response.blob())
-  // One canvas for every tile (nothing below awaits, so no two tiles meet on it): a canvas per tile is slow to be freed on iOS.
-  scratch ??= document.createElement('canvas').getContext('2d', { willReadFrequently: true })!
   const { width, height } = photo
-  scratch.canvas.width = width // also clears it
-  scratch.canvas.height = height
-  scratch.drawImage(photo, 0, 0)
-  photo.close()
+  try {
+    abort.signal.throwIfAborted() // MapLibre drops an aborted tile's answer anyway: skip the pixel pass
+    // One canvas for every tile (nothing below awaits, so no two tiles meet on it): a canvas per tile is slow to be freed on iOS.
+    scratch ??= document.createElement('canvas').getContext('2d', { willReadFrequently: true })!
+    scratch.canvas.width = width // also clears it
+    scratch.canvas.height = height
+    scratch.drawImage(photo, 0, 0)
+  } finally {
+    photo.close()
+  }
   const { data } = scratch.getImageData(0, 0, width, height)
   return { data: await createImageBitmap(new ImageData(clearNoData(data), width, height)) }
 }
