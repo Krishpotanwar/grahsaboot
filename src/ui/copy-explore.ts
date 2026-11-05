@@ -72,8 +72,10 @@ export const explore = {
     title: 'Real places, before and after',
     intro:
       'Two dated satellite pictures of each place. Each link opens the same place and dates on the real satellite data.',
-    /** The label of a place whose two pictures the change rule found nothing in: the card says so beside the pictures, never instead of them. */
-    quiet: 'A quiet place',
+    /** The label of a place shown to compare with the big changes: what it is for, with no claim about the place. What the change rule found is the sentence under its pictures (`quietNote`). */
+    quiet: 'A place to compare with',
+    /** The gallery's own line, not `notEvidence` above: that one says its pictures are not saved or hashed, which is false of files kept on the site under a name with their hash. */
+    notEvidence: 'These pictures are for looking, not evidence. A report never uses them.',
     /** What the report prints for such a pair (`noPatch` in src/ui/copy-flow.ts), word for word; src/ui/copy-explore.test.ts keeps the two together. Not imported: that file is a 50 KB chunk. */
     quietNote:
       'The change rule (change-v1) found no changed patch of at least 0.3 ha and 30 m across between these two pictures. At 10 m a change this small cannot be told from seasons or noise.',

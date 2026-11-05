@@ -96,7 +96,8 @@ const EXTRAS = {
   },
   'sgnp-forest': {
     expect: 'empty',
-    lookFor: 'Look at the forest, the rocky clearings and the trails in February 2018 and in March 2025.',
+    lookFor:
+      'Look at the dark forest and the brown ground between its patches in February 2018 and in March 2025.',
   },
 } satisfies Record<string, Omit<GalleryCase, 'frames'>>
 

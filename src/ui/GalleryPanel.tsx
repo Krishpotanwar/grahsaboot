@@ -130,7 +130,7 @@ export const GalleryPanel = memo(function GalleryPanel({
             {explore.gallery.title}
           </h2>
           <p className="text-fg-2">{explore.gallery.intro}</p>
-          <p className="text-sm text-fg-2">{explore.notEvidence}</p>
+          <p className="text-sm text-fg-2">{explore.gallery.notEvidence}</p>
         </div>
         <ul className="grid gap-4 md:grid-cols-2">
           {cards.map((card) => (

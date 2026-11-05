@@ -135,8 +135,10 @@ describe('GalleryPanel', () => {
     })
   })
 
-  it('says that the pictures are for looking, not evidence', () => {
-    expect(markup).toContain(explore.notEvidence)
+  it("says that the pictures are for looking, not evidence, in the gallery's own line and not the time-lapse's", () => {
+    expect(markup).toContain(explore.gallery.notEvidence)
+    // "not saved, hashed or put in a report" is true of the time-lapse's pictures and false of these files
+    expect(markup).not.toContain(explore.notEvidence)
   })
 
   it('survives a bad entry: the card is left out and the rest still show', () => {

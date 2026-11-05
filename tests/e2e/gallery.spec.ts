@@ -2,7 +2,6 @@ import AxeBuilder from '@axe-core/playwright'
 import { expect, test, type Page } from '@playwright/test'
 import { EXAMPLES } from '../../src/data/examples.ts'
 import { GALLERY } from '../../src/data/gallery.ts'
-import { fmtDate } from '../../src/lib/format.ts'
 import { copy } from '../../src/ui/copy.ts'
 import { explore } from '../../src/ui/copy-explore.ts'
 import { flow } from '../../src/ui/copy-flow.ts'
@@ -35,6 +34,23 @@ const stored = (page: Page) =>
           all.onerror = () => reject(all.error)
         }
       }),
+  )
+
+/**
+ * A day as the page writes it, built in the page by the engine that shows it: WebKit writes "4 Sep 2020" where Node, Chromium and Firefox write
+ * "4 Sept 2020" (each engine's own month names), so a text built in Node fails there for the one September date of the gallery. The options are
+ * those of `fmtDate` (src/lib/format.ts); every test below compares the result with what the page shows, so a change of the app's options fails.
+ */
+const written = (page: Page, ymd: string) =>
+  page.evaluate(
+    (d) =>
+      new Intl.DateTimeFormat('en-GB', {
+        day: 'numeric',
+        month: 'short',
+        year: 'numeric',
+        timeZone: 'UTC',
+      }).format(new Date(`${d}T00:00:00Z`)),
+    ymd,
   )
 
 /** A gate: what is held at it is answered once `open()` is called. */
@@ -90,19 +106,20 @@ test('every card shows its two dated pictures with alt text and their own size, 
     await expect(card.locator('img')).toHaveCount(c.frames.length)
     for (const [i, f] of c.frames.entries()) {
       const img = card.locator('img').nth(i)
-      await expect(img).toHaveAttribute('alt', explore.pictureLabel(name, fmtDate(f.date)))
+      const day = await written(page, f.date)
+      await expect(img).toHaveAttribute('alt', explore.pictureLabel(name, day))
       await expect(img).toHaveAttribute('src', `/gallery/${f.file}`)
       await expect(img).toHaveAttribute('width', String(f.width))
       await expect(img).toHaveAttribute('height', String(f.height))
       await expect(img).toHaveAttribute('loading', 'lazy')
-      await expect(card.getByText(fmtDate(f.date), { exact: true })).toBeVisible()
+      await expect(card.getByText(day, { exact: true })).toBeVisible()
     }
     await expect(runLive(page, id)).toHaveAttribute('href', `/new?example=${id}`)
     await expect(runLive(page, id)).toHaveAccessibleName(explore.gallery.runLiveFor(name))
   }
 })
 
-test('only the quiet places are labelled as such, and they say what the report says of a pair with no changed patch', async ({
+test('only the quiet places carry the label, and they say what the report says of a pair with no changed patch', async ({
   page,
 }) => {
   await page.goto('/?tier=0')
@@ -116,7 +133,9 @@ test('only the quiet places are labelled as such, and they say what the report s
       quiet ? 1 : 0,
     )
   }
-  await expect(panel(page).getByText(explore.notEvidence)).toBeVisible()
+  // The gallery's own line, not the time-lapse's ("not saved, hashed or put in a report"), which is false of these files.
+  await expect(panel(page).getByText(explore.gallery.notEvidence, { exact: true })).toBeVisible()
+  await expect(panel(page).getByText(explore.notEvidence)).toHaveCount(0)
 })
 
 test('a picture that fails to load shows its alt text in its place, and the rest of the card still shows', async ({
@@ -131,9 +150,13 @@ test('a picture that fails to load shows its alt text in its place, and the rest
   await page.goto('/?tier=0')
   const card = byId(page, id)
   await card.scrollIntoViewIfNeeded()
-  await expect(card.getByText(explore.pictureLabel(name, fmtDate(gone!.date)), { exact: true })).toBeVisible()
+  const lost = explore.pictureLabel(name, await written(page, gone!.date))
+  await expect(card.getByText(lost, { exact: true })).toBeVisible()
   await expect(card.locator('img')).toHaveCount(1) // the failed one is text now
-  await expect(card.locator('img')).toHaveAttribute('alt', explore.pictureLabel(name, fmtDate(kept!.date)))
+  await expect(card.locator('img')).toHaveAttribute(
+    'alt',
+    explore.pictureLabel(name, await written(page, kept!.date)),
+  )
   await expect
     .poll(() => card.locator('img').evaluate((img: HTMLImageElement) => img.complete && img.naturalWidth))
     .toBeGreaterThan(0)

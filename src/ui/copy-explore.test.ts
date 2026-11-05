@@ -4,6 +4,9 @@ import { measuredText } from '../report/measured.ts'
 import { copy } from './copy.ts'
 import { explore } from './copy-explore.ts'
 
+/** What these words may not say: a verdict. */
+const VERDICT = /\bproof\b|\bprove|certain|guarantee|confirm|nothing changed|no change/i
+
 /** Every string of the time-lapse screen, the functions called with plain values. */
 function everyLine(): string[] {
   const lines: string[] = []
@@ -89,10 +92,10 @@ describe('the words of the time-lapse screen', () => {
     expect(explore.gap['timed-out']).toBe('Could not be loaded in time')
   })
 
-  // The whole words "no change": the report's own "found no changed patch" is a measured sentence, not that verdict.
+  // The one line let through is the report's own measured sentence on a quiet place ("found no changed patch", `explore.gallery.quietNote`):
+  // the report says it, word for word, and it is not that verdict. The describe below holds the exemption to that one string.
   it('claims nothing of the kind of a verdict: no proof, no certainty, no "nothing changed"', () => {
-    for (const l of lines)
-      expect(l, l).not.toMatch(/\bproof\b|\bprove|certain|guarantee|confirm|nothing changed|\bno changes?\b/i)
+    for (const l of lines.filter((l) => l !== explore.gallery.quietNote)) expect(l, l).not.toMatch(VERDICT)
   })
 })
 
@@ -120,8 +123,15 @@ describe('the words of the gallery', () => {
     expect(explore.gallery.quietNote).not.toBe(rule('most-differs'))
   })
 
-  it('labels a quiet place and names the link to run it live, by place', () => {
-    expect(explore.gallery.quiet).toBe('A quiet place')
+  it('is the only line of the explore words that the verdict pattern lets through, and the pattern still catches any other "no changed"', () => {
+    expect(explore.gallery.quietNote).toMatch(VERDICT) // it needs the exemption
+    expect(everyLine().filter((l) => VERDICT.test(l))).toEqual([explore.gallery.quietNote])
+    expect('A place with no changed patch').toMatch(VERDICT)
+    expect('A place with no change').toMatch(VERDICT)
+  })
+
+  it('labels a place to compare with by what it is for, not by what was found in it, and names the link to run it live, by place', () => {
+    expect(explore.gallery.quiet).toBe('A place to compare with')
     expect(explore.gallery.runLive).toBe('Run it live')
     expect(explore.gallery.runLiveFor('Gevra open-cast coal mine, Korba')).toBe(
       'Run it live: Gevra open-cast coal mine, Korba',
@@ -134,5 +144,14 @@ describe('the words of the gallery', () => {
     expect(explore.gallery.intro).toBe(
       'Two dated satellite pictures of each place. Each link opens the same place and dates on the real satellite data.',
     )
+  })
+
+  it('says what the gallery pictures are for in its own words: looking, not evidence, and a report never uses them', () => {
+    expect(explore.gallery.notEvidence).toBe(
+      'These pictures are for looking, not evidence. A report never uses them.',
+    )
+    // The time-lapse line says its pictures are "not saved, hashed or put in a report": false for these, which are files kept on the site under a name with their hash.
+    expect(explore.gallery.notEvidence).not.toMatch(/saved|hashed|fingerprint/i)
+    expect(explore.gallery.notEvidence).not.toBe(explore.notEvidence)
   })
 })
