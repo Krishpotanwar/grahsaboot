@@ -263,6 +263,10 @@ test('coming back to the globe from a place does not spin the zoomed-in map', as
   await page.getByRole('link', { name: copy.nav.home }).click()
   await expect(page.getByLabel(copy.search.label)).toBeVisible()
   const lng = () => page.evaluate(() => (window as any).__gs.map.getCenter().lng as number)
+  // Coming back home, the map eases back to the place: let that finish before the first reading.
+  await expect
+    .poll(() => page.evaluate(() => !(window as any).__gs.map.isMoving()), { timeout: 20_000 })
+    .toBe(true)
   const before = await lng()
   await page.waitForTimeout(1000)
   expect(await lng()).toBeCloseTo(before, 6)
