@@ -27,6 +27,23 @@ let page: { tiles: string; date: string } | undefined
 /** One date per page load: the layer is rebuilt on every style load (a theme switch), and the caption and tiles must agree. */
 export const pageDaily = () => (page ??= dailyEarth(new Date()))
 
+/**
+ * Where NASA has no picture (the polar night, the strip of a missing orbit) a daily tile is black, and its JPEG leaves noise beside the black:
+ * grays and specks up to 8 of 255 in the tiles of 4 Nov 2026 (z2 y1 x1, at the edge of a missing orbit, and z3). The real water and land begin
+ * just above (the darkest water reads (0, 0, 9)), so a pixel with every channel at or under this is no picture.
+ * shortcut: one threshold, not a model of the edge, so a few specks of the darkest water go transparent and a thin fringe of gray up to about
+ * 12 stays beside an edge; re-read real tiles if NASA changes its JPEG settings or the layer.
+ */
+export const NODATA_MAX = 8
+
+/** `rgba` with the no-data pixels made transparent (all four bytes 0, so a blend over the Blue Marble stays clean). A new array: `rgba` is left alone. */
+export function clearNoData(rgba: Uint8ClampedArray): Uint8ClampedArray<ArrayBuffer> {
+  const out = new Uint8ClampedArray(rgba)
+  for (let i = 0; i < out.length; i += 4)
+    if (out[i]! <= NODATA_MAX && out[i + 1]! <= NODATA_MAX && out[i + 2]! <= NODATA_MAX) out.fill(0, i, i + 4)
+  return out
+}
+
 /** The sun's declination and the longitude it is overhead at (NOAA's low-precision formulas), in degrees. */
 function sun(now: Date): { dec: number; lon: number } {
   const start = Date.UTC(now.getUTCFullYear(), 0, 1)

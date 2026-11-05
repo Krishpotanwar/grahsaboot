@@ -333,10 +333,10 @@ describe('applyBaseLayers, the daily Earth and the night side', () => {
     expect(m.ids().at(-1)).toBe('gs-gibs')
   })
 
-  it('asks NASA for the picture of the day the page named, in 256 px tiles up to zoom 9', () => {
+  it("asks NASA for the picture of the day the page named, in 256 px tiles up to zoom 9, through the protocol that clears its no-data black (createMap's loadDailyTile)", () => {
     expect(build(2).sources.get('gs-today')!.spec).toEqual({
       type: 'raster',
-      tiles: [pageDaily().tiles],
+      tiles: [`gs-daily://${pageDaily().tiles}`],
       tileSize: 256,
       maxzoom: 9,
     })

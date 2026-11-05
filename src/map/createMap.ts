@@ -1,4 +1,7 @@
 import {
+  addProtocol,
+  AJAXError,
+  type AddProtocolAction,
   AttributionControl,
   type ExpressionSpecification as Expr,
   type GeoJSONSource,
@@ -13,9 +16,36 @@ import { copy } from '../ui/copy.ts'
 import type { Theme } from '../ui/theme.ts'
 import { applyReadable, EXTRUSION, NIGHT } from './readable.ts'
 import type { Tier } from './tier.ts'
-import { GLOBE_END, nightShade, pageDaily } from './today.ts'
+import { clearNoData, GLOBE_END, nightShade, pageDaily } from './today.ts'
 
 setWorkerUrl(workerUrl)
+
+/** The scheme the daily tiles are asked for by: MapLibre hands them to `loadDailyTile`, and NASA's address follows the `://`. */
+export const DAILY_PROTOCOL = 'gs-daily'
+
+let scratch: CanvasRenderingContext2D | undefined
+/**
+ * NASA draws black where a day has no picture (the polar night, the strip of a missing orbit). A daily tile is NASA's own JPEG, fetched as MapLibre
+ * would, with that black made transparent (clearNoData, src/map/today.ts) so the Blue Marble under it shows there. A bad answer is thrown as
+ * MapLibre's own AJAXError: it passes a 404 over in silence (the parent tile shows through) and raises an error event for anything else.
+ * shortcut: a browser that alters the pixels a canvas gives back (Tor Browser, Firefox's fingerprinting protection) draws the tile from the altered ones; not checked for.
+ */
+export const loadDailyTile: AddProtocolAction = async ({ url, headers }, abort) => {
+  const real = url.slice(url.indexOf('://') + 3)
+  const response = await fetch(real, { headers, signal: abort.signal })
+  if (!response.ok) throw new AJAXError(response.status, response.statusText, real, await response.blob())
+  const photo = await createImageBitmap(await response.blob())
+  // One canvas for every tile (nothing below awaits, so no two tiles meet on it): a canvas per tile is slow to be freed on iOS.
+  scratch ??= document.createElement('canvas').getContext('2d', { willReadFrequently: true })!
+  const { width, height } = photo
+  scratch.canvas.width = width // also clears it
+  scratch.canvas.height = height
+  scratch.drawImage(photo, 0, 0)
+  photo.close()
+  const { data } = scratch.getImageData(0, 0, width, height)
+  return { data: await createImageBitmap(new ImageData(clearNoData(data), width, height)) }
+}
+addProtocol(DAILY_PROTOCOL, loadDailyTile)
 
 /** The night side, in two bands drawn over the daily picture: the dusk (sun below the horizon) and the deep night (12° under it). */
 const SHADES = [
@@ -123,12 +153,18 @@ export function setContextCredit(map: MlMap, on: boolean, year?: number): void {
 }
 
 /**
- * The real Earth of the latest finished day (src/map/today.ts) on the Blue Marble, which stays under it: a day with no picture shows through. Then the night side over
- * both, in two bands. The shades fade out with the picture, so the satellite photo of a place is never darkened. Idempotent.
+ * The real Earth of the latest finished day (src/map/today.ts) on the Blue Marble, which stays under it: a day with no picture shows through, and so does the
+ * black NASA draws where it has none (loadDailyTile). Then the night side over both, in two bands. The shades fade out with the picture, so the satellite
+ * photo of a place is never darkened. Idempotent.
  */
 function addEarthToday(map: MlMap, theme: Theme) {
   if (!map.getSource('gs-today'))
-    map.addSource('gs-today', { type: 'raster', tiles: [pageDaily().tiles], tileSize: 256, maxzoom: 9 })
+    map.addSource('gs-today', {
+      type: 'raster',
+      tiles: [`${DAILY_PROTOCOL}://${pageDaily().tiles}`],
+      tileSize: 256,
+      maxzoom: 9,
+    })
   if (!map.getLayer('gs-today')) {
     map.addLayer({
       id: 'gs-today',

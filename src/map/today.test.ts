@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { dailyEarth, nightShade, pageDaily } from './today.ts'
+import { clearNoData, dailyEarth, NODATA_MAX, nightShade, pageDaily } from './today.ts'
 
 type Shade = ReturnType<typeof nightShade>
 
@@ -72,5 +72,52 @@ describe('Earth today', () => {
     for (let lon = -175; lon <= 175; lon += 10)
       for (let lat = -85; lat <= 85; lat += 10)
         if (inside(deep, [lon, lat])) expect(inside(night, [lon, lat]), `${lon},${lat}`).toBe(true)
+  })
+})
+
+// NASA draws black where a day has no picture (the polar night, the strip of a missing orbit); the globe makes it transparent so the
+// Blue Marble shows. The values below are read from the real tiles of 4 Nov 2026: z2 y1 x1, where the missing orbit's edge runs, and z3.
+describe('the no-data black of the daily Earth', () => {
+  /** What `clearNoData` makes of these opaque pixels (r, g, b), as [r, g, b, a] each. */
+  const cleared = (...pixels: number[][]) => {
+    const out = clearNoData(Uint8ClampedArray.from(pixels.flatMap(([r, g, b]) => [r!, g!, b!, 255])))
+    return pixels.map((_, i) => Array.from(out.subarray(4 * i, 4 * i + 4)))
+  }
+  const GONE = [0, 0, 0, 0]
+
+  it('makes pure black transparent, colour and all', () => {
+    expect(cleared([0, 0, 0])).toEqual([GONE])
+  })
+
+  it("makes the JPEG's noise next to the black transparent: grays and specks from 1 to 8", () => {
+    expect(cleared([1, 0, 0], [0, 0, 2], [3, 3, 3], [0, 0, 5], [8, 8, 8])).toEqual(Array(5).fill(GONE))
+  })
+
+  it('keeps the darkest real water and land as they are, opaque', () => {
+    const real = [
+      [0, 0, 9], // clear deep water, red and green clipped to 0
+      [4, 7, 22],
+      [10, 20, 38],
+      [22, 30, 18], // dark forest
+    ]
+    expect(cleared(...real)).toEqual(real.map((p) => [...p, 255]))
+  })
+
+  it('draws the line at NODATA_MAX, and only when every channel is under it', () => {
+    expect(cleared([NODATA_MAX, NODATA_MAX, NODATA_MAX])).toEqual([GONE])
+    const over = NODATA_MAX + 1
+    expect(cleared([over, 0, 0], [0, over, 0], [0, 0, over])).toEqual([
+      [over, 0, 0, 255],
+      [0, over, 0, 255],
+      [0, 0, over, 255],
+    ])
+  })
+
+  it('returns a new array and leaves the one it was given alone', () => {
+    const tile = Uint8ClampedArray.from([0, 0, 0, 255, 10, 20, 38, 255])
+    const out = clearNoData(tile)
+    expect(out).not.toBe(tile)
+    expect(Array.from(tile)).toEqual([0, 0, 0, 255, 10, 20, 38, 255])
+    expect(Array.from(out)).toEqual([0, 0, 0, 0, 10, 20, 38, 255])
   })
 })

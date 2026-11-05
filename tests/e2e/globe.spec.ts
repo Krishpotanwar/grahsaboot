@@ -6,7 +6,7 @@ import { GLOBE_END } from '../../src/map/today.ts'
 import { copy } from '../../src/ui/copy.ts'
 import { explore } from '../../src/ui/copy-explore.ts'
 import { flow } from '../../src/ui/copy-flow.ts'
-import { tabKey } from './helpers.ts'
+import { CORS, tabKey } from './helpers.ts'
 
 const hasWebgl2 = (page: Page) => page.evaluate(() => !!document.createElement('canvas').getContext('webgl2'))
 const styleReady = (page: Page) => page.waitForFunction(() => (window as any).__gs?.map?.isStyleLoaded())
@@ -402,6 +402,12 @@ const LAYER = 'VIIRS_NOAA21_CorrectedReflectance_TrueColor'
 const DAILY = `**/${LAYER}/**`
 const BLUE_MARBLE = /\/tiles\/\d+\/\d+\/\d+\.png$/
 const BLACK_TILE = readFileSync(new URL('../fixtures/black-tile.jpg', import.meta.url)) // 256 x 256, every pixel black
+const HALF_BLACK_TILE = readFileSync(new URL('../fixtures/half-black-tile.jpg', import.meta.url)) // 256 x 256, the west half pure black, the east half gold
+// A 1 x 1 blue PNG: stretched over a tile it is a flat Blue Marble.
+const BLUE_TILE = Buffer.from(
+  'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAACXBIWXMAAAPoAAAD6AG1e1JrAAAADElEQVQImWMQiToBAAG8ATcmn+E1AAAAAElFTkSuQmCC',
+  'base64',
+)
 const earth = (day = ASKED) => copy.globe.earthOn(day)
 const caption = (page: Page) => page.getByText(earth().title, { exact: true })
 const note = (page: Page) => page.getByText(earth().note)
@@ -451,6 +457,53 @@ for (const [what, answer] of [
     expect(errors).toEqual([])
   })
 }
+
+// NASA draws black where a day has no picture (the polar night, the strip of a missing orbit): the globe must show the Blue Marble there.
+// Every daily tile here is half pure black and half gold, over a Blue Marble that is flat blue. The middle of the globe is read as it is
+// drawn: it holds the gold where NASA has a picture and the blue where it has none, and not one black pixel.
+test('where NASA has no picture the globe shows the Blue Marble, not the black, and the caption stays', async ({
+  page,
+}) => {
+  const errors = watch(page)
+  await page.clock.setFixedTime(NOW)
+  await page.route(DAILY, (route) =>
+    route.fulfill({ status: 200, headers: CORS, contentType: 'image/jpeg', body: HALF_BLACK_TILE }),
+  )
+  await page.route(BLUE_MARBLE, (route) =>
+    route.fulfill({ status: 200, headers: CORS, contentType: 'image/png', body: BLUE_TILE }),
+  )
+  await page.goto('/?tier=2')
+  test.skip(!(await hasWebgl2(page)), 'no WebGL2 in this engine')
+  await styleReady(page)
+  await page.waitForFunction(() => (window as any).__gs.map.loaded()) // every tile has come in
+  const share = await page.evaluate(() => {
+    const map = (window as any).__gs.map
+    map.redraw() // the canvas keeps no picture between frames: it is read in the task that draws it
+    const half = Math.round(80 * devicePixelRatio) // the middle 160 css px, well inside the globe on every screen
+    const canvas = map.getCanvas() as HTMLCanvasElement
+    const crop = document.createElement('canvas')
+    crop.width = crop.height = 2 * half
+    const context = crop.getContext('2d', { willReadFrequently: true })!
+    const [x, y] = [Math.round(canvas.width / 2) - half, Math.round(canvas.height / 2) - half]
+    context.drawImage(canvas, x, y, 2 * half, 2 * half, 0, 0, 2 * half, 2 * half)
+    const px = context.getImageData(0, 0, 2 * half, 2 * half).data
+    const count = { black: 0, gold: 0, blue: 0 }
+    for (let i = 0; i < px.length; i += 4) {
+      const [r, g, b] = [px[i]!, px[i + 1]!, px[i + 2]!]
+      if (Math.max(r, g, b) < 40) count.black++
+      else if (r > 200 && g > 150 && b < 100) count.gold++
+      else if (r < 80 && b > 150) count.blue++
+    }
+    const all = px.length / 4
+    return { black: count.black / all, gold: count.gold / all, blue: count.blue / all }
+  })
+  expect(share.black, 'the share of the middle of the globe that is black').toBe(0)
+  expect(share.gold, 'the share that is NASA picture').toBeGreaterThan(0.25)
+  expect(share.blue, 'the share that is the Blue Marble').toBeGreaterThan(0.25)
+  await expect(caption(page)).toBeVisible()
+  await expect(note(page)).toBeVisible()
+  expect(errors).toEqual([])
+})
 
 test('there is no caption and no daily request below tier 2, where the daily picture is not drawn', async ({
   page,

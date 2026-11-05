@@ -1,8 +1,8 @@
-import type { AttributionControl, Map as MlMap } from 'maplibre-gl'
+import { AJAXError, type AttributionControl, type Map as MlMap } from 'maplibre-gl'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { copy } from '../ui/copy.ts'
 import type { Tier } from './tier.ts'
-import { createMap, setContextCredit } from './createMap.ts'
+import { createMap, loadDailyTile, setContextCredit } from './createMap.ts'
 import { nightShade } from './today.ts'
 
 // MapLibre's Map and NavigationControl need a browser. The fakes below keep what MapLibre does to the page that the credit swap
@@ -283,5 +283,32 @@ describe("the night shade of createMap's map", () => {
   it('does not start on a flat map (tier 1), which has no night side', () => {
     fake(1)
     expect(vi.getTimerCount()).toBe(0)
+  })
+})
+
+// The picture itself (a JPEG, turned into pixels by the browser) is proved in the browser, tests/e2e/globe.spec.ts; what is held here is
+// what MapLibre sees of the request: the address, the signal, and the error it tells "no such tile" by.
+describe('the protocol of the daily tiles', () => {
+  afterEach(() => void vi.unstubAllGlobals())
+
+  it('asks for the real address, with the headers and the signal MapLibre gave it', async () => {
+    const fetcher = vi.fn(async () => new Response('not found', { status: 404 }))
+    vi.stubGlobal('fetch', fetcher)
+    const abort = new AbortController()
+    const headers = { accept: 'image/webp,*/*' }
+    await loadDailyTile({ url: 'gs-daily://https://nasa.example/a/2/1/3.jpg', headers }, abort).catch(
+      () => {},
+    )
+    expect(fetcher).toHaveBeenCalledWith('https://nasa.example/a/2/1/3.jpg', {
+      headers,
+      signal: abort.signal,
+    })
+  })
+
+  it("throws MapLibre's own error for an answer that is not a tile, so a 404 stays a silent missing tile and the parent shows through", async () => {
+    vi.stubGlobal('fetch', async () => new Response('not found', { status: 404, statusText: 'Not Found' }))
+    const asked = loadDailyTile({ url: 'gs-daily://https://nasa.example/a/2/1/3.jpg' }, new AbortController())
+    await expect(asked).rejects.toBeInstanceOf(AJAXError)
+    await expect(asked).rejects.toMatchObject({ status: 404, url: 'https://nasa.example/a/2/1/3.jpg' })
   })
 })
