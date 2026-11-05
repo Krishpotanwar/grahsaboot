@@ -223,9 +223,21 @@ export function useMapStage(): MapStageValue {
 }
 
 export function useMapLayout(l: Layout) {
-  const { setLayout } = useMapStage()
+  const { setLayout, stage } = useMapStage()
   useEffect(() => {
     setLayout(l)
     return () => setLayout('hidden')
   }, [l, setLayout])
+
+  // The map is the last thing in the Tab order and is fixed behind the page, so once the page has scrolled, its content covers the map, with its keyboard
+  // stops: a key that lands on it (not a click: that is not :focus-visible) brings the page back to the top, where the map is in view. Only where the map is behind.
+  const behind = l === 'globe' || l === 'side'
+  useEffect(() => {
+    if (!stage || !behind) return
+    const show = (e: FocusEvent) => {
+      if (window.scrollY > 0 && (e.target as Element).matches(':focus-visible')) window.scrollTo(0, 0)
+    }
+    stage.addEventListener('focusin', show)
+    return () => stage.removeEventListener('focusin', show)
+  }, [stage, behind])
 }

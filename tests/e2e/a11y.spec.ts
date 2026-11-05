@@ -232,6 +232,7 @@ for (const [name, size] of [
     await expect(
       page.getByRole('region', { name: copy.sats.title }).getByRole('rowheader').first(),
     ).toBeVisible()
+    await expect(page.locator('article')).toHaveCount(14) // the lazy gallery, before the walk reaches it
     const stops = await tabStops(page)
     // Not a vacuous walk: the controls of the page, the gallery's links, the footer's and the map's own stops are all in it.
     for (const [where, least] of [
@@ -243,6 +244,29 @@ for (const [name, size] of [
       expect(stops.filter((s) => s.where === where).length, `stops in the ${where}`).toBeGreaterThanOrEqual(
         least,
       )
+    const hidden = stops.filter((s) => !s.onScreen || s.coveredBy)
+    expect(hidden, `stops that cannot be seen: ${JSON.stringify(hidden)}`).toEqual([])
+  })
+}
+
+// The outline step of a new investigation puts the map behind the page too (layout 'side'): same walk, same rule.
+for (const [name, size] of [
+  ['desktop', { width: 1440, height: 900 }],
+  ['phone', { width: 390, height: 844 }],
+] as const) {
+  test(`no keyboard stop of the outline step is hidden, the map's included (${name})`, async ({
+    page,
+    isMobile,
+  }) => {
+    test.skip(isMobile && name === 'desktop', 'a 1440 px wide emulated phone would need a ~9 MP canvas')
+    test.slow() // a map drawn in software, beside other workers
+    await page.emulateMedia({ reducedMotion: 'reduce' })
+    await page.setViewportSize(size)
+    await startAt(page, 'tier=2&lat=21.1458&lon=79.0882')
+    test.skip(!(await hasWebgl2(page)), 'no WebGL2 in this engine')
+    await expect(page.locator('.maplibregl-ctrl-zoom-in')).toBeVisible()
+    const stops = await tabStops(page)
+    expect(stops.filter((s) => s.where === 'map').length, 'stops in the map').toBeGreaterThanOrEqual(4)
     const hidden = stops.filter((s) => !s.onScreen || s.coveredBy)
     expect(hidden, `stops that cannot be seen: ${JSON.stringify(hidden)}`).toEqual([])
   })

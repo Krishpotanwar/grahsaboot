@@ -79,7 +79,7 @@ function useDailyVisible(map: MlMap | null): boolean {
 
 export default function GlobeScreen() {
   useMapLayout('globe')
-  const { map, stage, tier, setTierOverride, installLayers } = useMapStage()
+  const { map, tier, setTierOverride, installLayers } = useMapStage()
   const desktop = useMediaQuery('(min-width: 1024px)')
   const dailyVisible = useDailyVisible(map)
   const [place, setPlace] = useState<Place | null>(lastPlace)
@@ -124,17 +124,6 @@ export default function GlobeScreen() {
       map.off('wheel', stop)
     }
   }, [map, tier])
-
-  // The map is the last thing in the Tab order and is fixed behind the page, so once the page has scrolled, the gallery and the footer cover it, with its keyboard
-  // stops: a key that lands on it (not a click: that is not :focus-visible) brings the page back to the top, where the map is in view. Only here, where the map is behind.
-  useEffect(() => {
-    if (!stage) return
-    const show = (e: FocusEvent) => {
-      if (window.scrollY > 0 && (e.target as Element).matches(':focus-visible')) window.scrollTo(0, 0)
-    }
-    stage.addEventListener('focusin', show)
-    return () => stage.removeEventListener('focusin', show)
-  }, [stage])
 
   // Satellite layers (T2+). The installer re-applies the latest data after a style reload (theme switch); hidden, it is not registered, so a reload does not bring the layers back.
   useEffect(
