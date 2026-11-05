@@ -18,7 +18,7 @@ describe('wrangler.jsonc', () => {
   it('keeps the old workers.dev address on: wrangler turns it off once routes exist, and the Worker moves it', () => {
     expect(wrangler.workers_dev).toBe(true)
   })
-  it('runs the Worker first for every path but the hashed assets: the old address can move, the assets cost no Worker request', () => {
-    expect(wrangler.assets.run_worker_first).toEqual(['/*', '!/assets/*'])
+  it('runs the Worker first for every path but the fingerprinted files: the old address can move, the assets and the gallery pictures cost no Worker request', () => {
+    expect(wrangler.assets.run_worker_first).toEqual(['/*', '!/assets/*', '!/gallery/*'])
   })
 })

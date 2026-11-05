@@ -11,9 +11,10 @@
     "directory": "./dist",
     "binding": "ASSETS",
     "not_found_handling": "single-page-application",
-    // Every path reaches the Worker so the old address can move. The hashed /assets/* go straight to the assets: a page still
-    // open from the old address asks for them, and on the free plan each Worker request counts toward the daily limit.
-    "run_worker_first": ["/*", "!/assets/*"],
+    // Every path reaches the Worker so the old address can move. The fingerprinted files go straight to the assets: the hashed
+    // /assets/* (a page still open from the old address asks for them) and the gallery's pictures, and on the free plan each Worker
+    // request counts toward the daily limit.
+    "run_worker_first": ["/*", "!/assets/*", "!/gallery/*"],
   },
   "observability": { "enabled": true },
 }

@@ -43,8 +43,9 @@ export function buildCsp({ scriptHashes, supabaseOrigin = null }: CspOptions): s
   ].join('; ')
 }
 
-/** The `_headers` file of Cloudflare's static assets: these headers for every asset. */
+/** The `_headers` file of Cloudflare's static assets: these headers for every asset, and a year in the cache for the fingerprinted ones. */
 export function buildHeaders(opts: CspOptions): string {
+  const forAYear = '  Cache-Control: public, max-age=31536000, immutable'
   return [
     '/*',
     '  X-Content-Type-Options: nosniff',
@@ -52,6 +53,15 @@ export function buildHeaders(opts: CspOptions): string {
     '  Referrer-Policy: strict-origin-when-cross-origin',
     '  Permissions-Policy: camera=(), microphone=(), geolocation=(self)',
     `  Content-Security-Policy: ${buildCsp(opts)}`,
+    '',
+    // Only for files whose names change with their bytes: Vite's hashed /assets/* and the gallery's pictures
+    // (scripts/gallery/render.mts), which scripts/bundle-rules.ts holds to it. Never in the /* block above: Cloudflare joins what
+    // every matching rule says, so a year there would reach the page too. Everything else keeps its default of revalidating.
+    '/gallery/*',
+    forAYear,
+    '',
+    '/assets/*',
+    forAYear,
     '',
   ].join('\n')
 }

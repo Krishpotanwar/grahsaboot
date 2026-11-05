@@ -1,6 +1,13 @@
 import { randomBytes } from 'node:crypto'
 import { describe, expect, it } from 'vitest'
-import { bundleProblems, entryFiles, entrySizes, targetFor, type Files } from '../../scripts/bundle-rules.ts'
+import {
+  bundleProblems,
+  deliveryProblems,
+  entryFiles,
+  entrySizes,
+  targetFor,
+  type Files,
+} from '../../scripts/bundle-rules.ts'
 
 const SENTINEL = 'Sign in with Google'
 const html = (entry: string, preload: string[] = []) =>
@@ -284,6 +291,60 @@ describe('bundleProblems, build without the satellite view (dist-nocontext/)', (
     expect(
       bundleProblems({ ...dormant(), 'assets/index-a.js': randomBytes(160_000) }, off).join('\n'),
     ).toContain('over the 150 KB')
+  })
+})
+
+// /assets/* and /gallery/* are kept for a year as immutable (scripts/csp.ts): a file there whose name does not change with its bytes
+// would stay stale in every browser that has it. The gallery's pictures are files fetched when they are shown, never part of a script.
+describe('deliveryProblems: what the year-long cache and the gallery rely on', () => {
+  const FRAME = 'gallery/navi-mumbai-airport/2018-02-22.1a2b3c4d.webp'
+  const delivered = (): Files => ({
+    'index.html': html('index-Bx12Cd9_.js', ['config-D-4_xYz1.js']),
+    'assets/index-Bx12Cd9_.js': 'console.log("app")',
+    'assets/index-Bx12Cd9_.js.map': '{}',
+    'assets/config-D-4_xYz1.js': 'export const c = 1',
+    'assets/ExploreScreen-DbN133cr.css': 'body{margin:0}',
+    'assets/geist-latin-wght-normal-Dk4aU7pl.woff2': new Uint8Array([1, 2, 3]),
+    [FRAME]: new Uint8Array([1, 2, 3]),
+    'favicon.svg': '<svg/>', // outside /assets/: not kept for a year, so it needs no fingerprint
+    'og.png': new Uint8Array([1]),
+    _headers: '/*\n  X-Content-Type-Options: nosniff\n',
+  })
+  const inline = (n: number) => `var u = "data:image/webp;base64,${'A'.repeat(n)}"`
+
+  it('passes a build whose files in /assets/ carry a fingerprint, maps included, and whose pictures sit in /gallery/', () => {
+    expect(deliveryProblems(delivered())).toEqual([])
+  })
+
+  it.each([
+    'assets/logo.svg',
+    'assets/font.woff2',
+    'assets/index-a.js',
+    'assets/app.js.map',
+    'assets/Explore-.css',
+  ])('fails %s: no fingerprint in its name, in a folder kept for a year', (name) => {
+    const problems = deliveryProblems({ ...delivered(), [name]: 'x' }).join('\n')
+    expect(problems).toContain(name)
+    expect(problems).toContain('fingerprint')
+  })
+
+  it('fails a webp picture inside /assets/, even a fingerprinted one: the gallery keeps its pictures in /gallery/', () => {
+    const problems = deliveryProblems({ ...delivered(), 'assets/frame-1a2b3c4d.webp': new Uint8Array([1]) })
+    expect(problems.join('\n')).toContain('assets/frame-1a2b3c4d.webp')
+    expect(problems.join('\n')).toContain('/gallery/')
+  })
+
+  it.each(['assets/index-Bx12Cd9_.js', 'assets/ExploreScreen-DbN133cr.css', 'index.html'])(
+    'fails a webp picture written into %s: it would load with the first page',
+    (file) => {
+      const files = { ...delivered(), [file]: `${delivered()[file] as string}\n${inline(1_000)}` }
+      expect(deliveryProblems(files).join('\n')).toContain(`${file} holds a webp picture`)
+    },
+  )
+
+  it('lets a tiny inline webp through (a support check, not a picture)', () => {
+    const files = { ...delivered(), 'assets/index-Bx12Cd9_.js': inline(60) }
+    expect(deliveryProblems(files)).toEqual([])
   })
 })
 

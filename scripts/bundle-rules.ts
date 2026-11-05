@@ -86,6 +86,36 @@ function mapSources(files: Files, problems: string[]): Array<{ map: string; js: 
     })
 }
 
+/** `name-<8 characters>.ext`, and `.ext.map` for a map: how Vite names a built file after its content. */
+const FINGERPRINTED = /-[A-Za-z0-9_-]{8}\.[A-Za-z0-9]+(?:\.map)?$/
+/** A webp picture written into a script, a style or a page as a data: URL. A support check is a few dozen characters; a picture is thousands. */
+const INLINE_WEBP = /data:image\/webp;base64,[A-Za-z0-9+/=]{1000}/
+
+/**
+ * What the year-long cache of /assets/* and /gallery/* (scripts/csp.ts) and the gallery's delivery rely on. A file kept for a year as
+ * immutable must change its name when its bytes change, so every file in assets/ carries a fingerprint. The gallery's pictures are
+ * files under gallery/ that the page fetches when it shows them: one in assets/, or written into a script, a style or the page,
+ * would load with every first page (the entry budget counts scripts only). Every build is held to this, whatever its flags.
+ */
+export function deliveryProblems(files: Files): string[] {
+  const problems: string[] = []
+  for (const p of Object.keys(files).sort()) {
+    if (p.startsWith('assets/') && !FINGERPRINTED.test(p))
+      problems.push(
+        `${p} has no fingerprint in its name, but /assets/* is kept for a year as immutable (scripts/csp.ts): a changed file would stay stale in every browser that has it.`,
+      )
+    if (p.startsWith('assets/') && p.endsWith('.webp'))
+      problems.push(
+        `${p} is a webp picture in assets/: the gallery's pictures belong in /gallery/ (public/gallery).`,
+      )
+    if (/\.(?:m?js|css|html)$/.test(p) && INLINE_WEBP.test(text(files[p]!)))
+      problems.push(
+        `${p} holds a webp picture written into it (a data: URL): it would load with the first page.`,
+      )
+  }
+  return problems
+}
+
 /** Every rule that fails for `files`; an empty list means the build is as it should be. */
 export function bundleProblems(files: Files, rules: Rules): string[] {
   if (!files['index.html']) return ['index.html is missing from the build.']

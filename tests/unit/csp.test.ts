@@ -59,6 +59,45 @@ describe('buildCsp', () => {
   })
 })
 
+/** The blocks of a `_headers` file: each path, and the header lines under it. */
+const blocks = (headers: string): Record<string, string[]> =>
+  Object.fromEntries(
+    headers.split(/\n(?=\S)/).map((block) => {
+      const [path, ...lines] = block.trim().split('\n')
+      return [path!, lines.map((l) => l.trim())]
+    }),
+  )
+
+describe('buildHeaders cache rules', () => {
+  const YEAR = 'Cache-Control: public, max-age=31536000, immutable'
+
+  it('keeps /gallery/* and /assets/* for a year, immutable: their names carry a fingerprint', () => {
+    for (const headers of [dormant(), withAccounts()]) {
+      expect(blocks(headers)['/gallery/*']).toEqual([YEAR])
+      expect(blocks(headers)['/assets/*']).toEqual([YEAR])
+    }
+  })
+
+  it('puts no Cache-Control on /*: Cloudflare joins what every matching rule says, so a year would reach the page too', () => {
+    for (const headers of [dormant(), withAccounts()])
+      expect(blocks(headers)['/*']!.filter((l) => /^Cache-Control:/i.test(l))).toEqual([])
+  })
+
+  it('writes no other path, so the page and everything else keep the default that revalidates', () => {
+    expect(Object.keys(blocks(dormant()))).toEqual(['/*', '/gallery/*', '/assets/*'])
+    expect(dormant().match(/Cache-Control/gi)).toHaveLength(2)
+  })
+
+  it('still carries the security headers in /*', () => {
+    expect(blocks(dormant())['/*']).toEqual(
+      expect.arrayContaining([
+        'X-Content-Type-Options: nosniff',
+        expect.stringMatching(/^Content-Security-Policy: /),
+      ]),
+    )
+  })
+})
+
 describe('cspProblems', () => {
   it('passes the build without accounts and the build with them', () => {
     expect(cspProblems(dormant(), page, { accounts: false })).toEqual([])

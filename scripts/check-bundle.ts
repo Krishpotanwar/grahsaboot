@@ -1,7 +1,14 @@
 import { readdirSync, readFileSync } from 'node:fs'
 import { join, relative } from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { BUDGET_KB, bundleProblems, entrySizes, targetFor, type Files } from './bundle-rules.ts'
+import {
+  BUDGET_KB,
+  bundleProblems,
+  deliveryProblems,
+  entrySizes,
+  targetFor,
+  type Files,
+} from './bundle-rules.ts'
 
 // `tsx scripts/check-bundle.ts` checks dist/ (the dormant build); `--accounts` checks dist-accounts/ (the flag-on build);
 // `--no-context` checks dist-nocontext/ (built with VITE_CONTEXT_IMAGERY=0: no satellite view in it).
@@ -35,5 +42,5 @@ for (const e of entrySizes(files)) console.log(`  ${e.path}  ${kb(e.gzip)} KB gz
 const total = entrySizes(files).reduce((n, e) => n + e.gzip, 0)
 console.log(`entry JS: ${kb(total)} KB gzip (budget ${BUDGET_KB} KB)`)
 
-const problems = bundleProblems(files, rules)
+const problems = [...bundleProblems(files, rules), ...deliveryProblems(files)]
 if (problems.length) fail(`${name}/ fails:\n  - ${problems.join('\n  - ')}`)

@@ -33,6 +33,13 @@ Nothing else is needed: the Worker has no secrets and no variables today (`wrang
   `/assets/` (one the page's HTML names) is still answered 200 there, not moved. `curl -sI https://grahsaboot.in/ | grep -i content-security-policy`
   prints the policy: the headers survive the Worker running first. That was seen under local `wrangler dev` and is not yet
   checked in production: look at the first deploy.
+- The fingerprinted files are kept for a year: `curl -sI` one gallery picture (a `file` of `src/data/gallery-frames.ts`, under
+  `/gallery/`) and one hashed file under `/assets/` (one the page's HTML names) each print `cache-control: public, max-age=31536000,
+  immutable`, once, while `curl -sI https://grahsaboot.in/` still prints `max-age=0, must-revalidate`. On the old address a gallery
+  picture is answered 200 there, not moved, like a hashed file. All of it was seen under local `wrangler dev` (the old address with
+  `--local-upstream grahsaboot.grahsaboot.workers.dev`) and is not yet checked in production: look at the first deploy. A name that no
+  longer exists is answered with the page (200) and, because the rule goes by the path, with the same year-long header: only a tab
+  that still holds an old list asks for one.
 - `/robots.txt` and `/sitemap.xml` answer with their own text (`User-agent: *`, and a `<urlset` of three pages, all on
   `https://grahsaboot.in`), and `/og.png` is an image (`content-type: image/png`, 1280 x 640, `grahsaboot.in` at the bottom left,
   and "Contains modified Copernicus Sentinel data 2018, 2025" under the picture: one credit for each of the two years it shows). A
@@ -79,11 +86,12 @@ old address's 301 remembers it, so a rollback does not bring those visitors back
 
 A request for the old address (`grahsaboot.grahsaboot.workers.dev`) is answered first, whatever its path, with a 301 to the same
 path and query on `config.siteOrigin`, `/api/tle` included. `wrangler.jsonc` runs the Worker first for every path except the
-hashed `/assets/*` (`run_worker_first: ["/*", "!/assets/*"]`), so the old address can be moved; the assets stay off the Worker
-because each Worker request counts toward the free plan's daily limit, and a page still open from the old address may ask for
-them. `/api/tle` answers from the edge cache. Past 0.8 s of waiting for CelesTrak (from some regions its origin never answers), it
-answers from the bundled snapshot with `x-gs-stale: 1` and lets the refresh finish in the background for the next visitor, so
-nobody waits on a spinner. Everything else goes to the static assets. Its JSON answers carry `X-Content-Type-Options: nosniff`.
+fingerprinted files, the hashed `/assets/*` and the gallery's pictures `/gallery/*` (`run_worker_first: ["/*", "!/assets/*",
+"!/gallery/*"]`), so the old address can be moved; those stay off the Worker because each Worker request counts toward the free
+plan's daily limit, and a page still open from the old address may ask for the assets. `/api/tle` answers from the edge cache.
+Past 0.8 s of waiting for CelesTrak (from some regions its origin never answers), it answers from the bundled snapshot with
+`x-gs-stale: 1` and lets the refresh finish in the background for the next visitor, so nobody waits on a spinner. Everything else
+goes to the static assets. Its JSON answers carry `X-Content-Type-Options: nosniff`.
 
 ## Headers and the content security policy
 
