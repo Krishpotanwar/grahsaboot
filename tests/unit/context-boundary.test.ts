@@ -21,6 +21,10 @@ const EXPLORE = /^(?:explore(?:\/|$)|screens\/ExploreScreen(?:\.[cm]?[jt]sx?)?$)
 const MAY = /^(?:context\/|map\/contextLayer\.ts$|new\/(?:ContextToggle\.tsx|contextState\.ts)$)/
 /** Where the evidence, the report and the accounts live: none of it may see the picture or the time-lapse. */
 const EVIDENCE_SIDE = /^(?:report\/|workbench\/|screens\/Report\.tsx$|data\/|accounts\/)/
+/** The gallery of the home page: its data and the generated list of its pictures. Display only, so the report never shows them. */
+const GALLERY = /^data\/gallery(?:-frames)?(?:\.[cm]?[jt]sx?)?$/
+/** Where the gallery may not be imported: the report, the workbench and the report's screen. */
+const REPORT_SIDE = /^(?:report\/|workbench\/|screens\/Report\.tsx$)/
 /** Built in pieces so that this file passes its own scan. */
 const NEEDLE = ['s', 'ha'].join('')
 /** Hashing in source: an algorithm name with its size, WebCrypto, a digest call. The bare word of NEEDLE is inside "share". */
@@ -40,6 +44,9 @@ const leaks = (file: string, src: string) =>
   EVIDENCE_SIDE.test(file)
     ? targets(file, src).filter((t) => CONTEXT.test(t) || LAYER.test(t) || EXPLORE.test(t))
     : []
+/** Imports of the gallery's data or its generated list from the report side. */
+const galleryLeaks = (file: string, src: string) =>
+  REPORT_SIDE.test(file) ? targets(file, src).filter((t) => GALLERY.test(t)) : []
 const digestName = (src: string) => src.toLowerCase().includes(NEEDLE)
 
 const text = (f: string) => readFileSync(new URL(f, root), 'utf8')
@@ -136,6 +143,41 @@ describe('context imagery module boundary', () => {
         ...strangers('report/html.ts', `import { x } from '${spec}'`),
         ...leaks('report/html.ts', `import { x } from '${spec}'`),
       ]).toEqual([])
+  })
+
+  it('catches the gallery imported by the report, the workbench or the report screen, and leaves its other users alone', () => {
+    const data = `import { GALLERY } from '../data/gallery.ts'`
+    const list = `import { GALLERY_FRAMES } from '../data/gallery-frames.ts'`
+    for (const f of ['report/html.ts', 'workbench/Timeline.tsx', 'screens/Report.tsx']) {
+      expect(galleryLeaks(f, data), f).toEqual(['data/gallery.ts'])
+      expect(galleryLeaks(f, list), f).toEqual(['data/gallery-frames.ts'])
+    }
+    expect(galleryLeaks('report/html.ts', `const m = import('../data/gallery')`)).toEqual(['data/gallery'])
+    expect(galleryLeaks('screens/Report.tsx', `import { GALLERY } from '../data/gallery.ts'`)).toEqual([
+      'data/gallery.ts',
+    ])
+    // the home page's panel and the data layer itself may use it; names that only look alike are not it
+    expect(galleryLeaks('ui/GalleryPanel.tsx', data)).toEqual([])
+    expect(
+      galleryLeaks('screens/GlobeScreen.tsx', `import { GalleryPanel } from '../ui/GalleryPanel.tsx'`),
+    ).toEqual([])
+    expect(galleryLeaks('data/gallery.ts', `import { GALLERY_FRAMES } from './gallery-frames.ts'`)).toEqual(
+      [],
+    )
+    for (const spec of [
+      '../data/galleries.ts',
+      '../data/gallery-frames-old.ts',
+      '../data/examples.ts',
+      '../ui/gallery.ts',
+    ])
+      expect(galleryLeaks('report/html.ts', `import { x } from '${spec}'`), spec).toEqual([])
+  })
+
+  it('keeps the report, the workbench and the report screen away from the gallery and its generated list', () => {
+    expect(files).toEqual(
+      expect.arrayContaining(['data/examples.ts', 'report/html.ts', 'workbench/Timeline.tsx']),
+    )
+    expect(found(galleryLeaks)).toEqual([])
   })
 
   it('lets only the switch, its state and the map layer import src/context', () => {

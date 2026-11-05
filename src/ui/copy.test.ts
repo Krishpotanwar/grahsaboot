@@ -1,5 +1,6 @@
 import { readdirSync, readFileSync } from 'node:fs'
 import { describe, expect, it } from 'vitest'
+import { GALLERY } from '../data/gallery.ts'
 import { CHANGE_CONSTANTS, CHANGE_RECIPE, type ChangeResult } from '../evidence/change.ts'
 import { measuredText } from '../report/measured.ts'
 import { copy, issueMessage } from './copy.ts'
@@ -26,6 +27,14 @@ const BANNED = [
 describe('copy', () => {
   it('never uses verdict words (spec §2.2) in any copy file', () => {
     for (const re of BANNED) expect(re.test(SOURCE), String(re)).toBe(false)
+  })
+  it('never uses them in the gallery either: the look-for sentence of every case is scanned too', () => {
+    const sentences = Object.entries(GALLERY).map(([id, c]) => [id, c.lookFor] as const)
+    expect(sentences.length).toBeGreaterThan(0)
+    for (const [id, text] of sentences)
+      for (const re of BANNED) expect(re.test(text), `${id} ${re}`).toBe(false)
+    // the scan sees a word where it would be written
+    expect(BANNED.some((re) => re.test('Look at the road, then the completed bridge.'))).toBe(true)
   })
   it('tells visitors which tile hosts see their IP address and the area they view', () => {
     const text = copy.pages.privacy.items.join(' ')
