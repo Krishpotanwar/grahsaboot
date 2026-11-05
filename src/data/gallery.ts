@@ -5,7 +5,7 @@ import { GALLERY_FRAMES } from './gallery-frames.ts'
  * case is a worked example (src/data/examples.ts holds its name, place, square and dates, so `/new?example=<id>` opens the workbench
  * on the very pair shown here) plus the few things only the gallery needs, below. The pictures are real Sentinel-2 passes, rendered
  * once by scripts/gallery/render.mts and shipped as files, so the page opens at once with no catalogue request. They are for looking:
- * never hashed, never in a report (tests/unit/context-boundary.test.ts keeps the report away from this file).
+ * never fingerprinted as evidence, never in a report (tests/unit/context-boundary.test.ts keeps the report away from this file).
  */
 
 /** One picture of a case, a real pass over its square. Its file is `/gallery/<file>`. */

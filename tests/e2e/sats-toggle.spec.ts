@@ -21,6 +21,8 @@ const panel = (page: Page) => page.getByRole('region', { name: copy.sats.title }
 const firstSat = (page: Page) => panel(page).getByRole('rowheader', { name: 'Sentinel-2A' })
 const markers = (page: Page) => page.locator('.sat-marker')
 const stored = (page: Page) => page.evaluate((k) => localStorage.getItem(k), KEY)
+/** A map drawn in software, beside other workers: the default 5 s expect wait is too short for it, and test.slow() does not stretch it. */
+const LONG = { timeout: 30_000 }
 
 /** Console errors and uncaught errors of the page, for a test to say there were none. */
 function watch(page: Page) {
@@ -238,7 +240,7 @@ for (const [tier, name] of [
     expect(await drawn(page)).toBe(true)
     await pickNagpur(page)
     await expect(page.locator('.place-pin')).toHaveText(copy.search.coordsResult(21.1458, 79.0882))
-    await expect.poll(() => hotNorads(page)).toEqual([40697])
+    await expect.poll(() => hotNorads(page), LONG).toEqual([40697])
 
     await hide(page)
     await expect(markers(page)).toHaveCount(0)
@@ -265,9 +267,9 @@ for (const [tier, name] of [
       'Landsat 9',
     ])
     await expect(firstSat(page)).toBeVisible()
-    await expect.poll(() => drawn(page)).toBe(true)
-    await expect.poll(() => trackFeatures(page)).toBeGreaterThan(0)
-    await expect.poll(() => hotNorads(page)).toEqual([40697])
+    await expect.poll(() => drawn(page), LONG).toBe(true)
+    await expect.poll(() => trackFeatures(page), LONG).toBeGreaterThan(0)
+    await expect.poll(() => hotNorads(page), LONG).toEqual([40697])
     await expect(page.locator('.place-pin')).toBeVisible()
     expect(errors).toEqual([])
   })
@@ -277,7 +279,6 @@ test('the choice is kept on the map screen too: hidden after a reload, nothing d
   // A tier 2 map at 1440 px on the phone project (2.6 times the pixels, in software) took 17 s alone and over 60 s beside other
   // workers, with the home screen still empty 5 s after the reload. test.slow() does not stretch the expect waits, so those are long.
   test.slow()
-  const LONG = { timeout: 30_000 }
   await page.setViewportSize(SIZE.desktop)
   await page.goto('/?tier=2')
   test.skip(!(await hasWebgl2(page)), 'no WebGL2 in this engine')
@@ -334,13 +335,13 @@ test('a theme switch while the satellites are hidden, then showing them, restore
 
   await show(page)
   await expect(markers(page)).toHaveCount(5)
-  await expect.poll(() => drawn(page)).toBe(true)
-  await expect.poll(() => trackFeatures(page)).toBeGreaterThan(0)
+  await expect.poll(() => drawn(page), LONG).toBe(true)
+  await expect.poll(() => trackFeatures(page), LONG).toBeGreaterThan(0)
 
   // Shown after a hide and a show, the layers still survive a style reload ...
   await theme()
   await styleIs(dark)
-  await expect.poll(() => drawn(page)).toBe(true)
+  await expect.poll(() => drawn(page), LONG).toBe(true)
   await expect(markers(page)).toHaveCount(5)
 
   // ... and hidden again, the next reload does not bring them back.

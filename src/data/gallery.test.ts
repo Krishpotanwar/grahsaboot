@@ -101,11 +101,11 @@ describe('the pre-rendered frames', () => {
     }
   })
 
-  it("span the example's before and after", () => {
+  it("show the example's before and after days", () => {
     for (const [id, c] of entries) {
       const dates = c.frames.map((f) => f.date)
-      expect(dates[0]! <= ex(id).before!, `${id}: first frame ${dates[0]} after the before`).toBe(true)
-      expect(dates.at(-1)! >= ex(id).after!, `${id}: last frame ${dates.at(-1)} before the after`).toBe(true)
+      expect(dates, id).toContain(ex(id).before!)
+      expect(dates, id).toContain(ex(id).after!)
     }
   })
 
