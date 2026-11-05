@@ -27,7 +27,7 @@ Nothing else is needed: the Worker has no secrets and no variables today (`wrang
 ## Smoke checklist
 
 - On https://grahsaboot.in, every route answers 200 with HTML: `/`, `/new`, `/limits`, `/privacy`, `/explore?lat=18.99135&lon=73.06575&name=Navi%20Mumbai%20airport`,
-  and an unknown path such as `/i/anything` (the single page app's fallback). Not `/api/*`.
+  and an unknown path such as `/i/anything` (the Worker gives it the home page). Not `/api/*`.
 - The old address moves: `curl -sI https://grahsaboot.grahsaboot.workers.dev/explore` answers `301` with
   `location: https://grahsaboot.in/explore` (every path does, `/api/tle` too, and the query is kept), while a hashed file under
   `/assets/` (one the page's HTML names) is still answered 200 there, not moved. `curl -sI https://grahsaboot.in/ | grep -i content-security-policy`
@@ -36,14 +36,16 @@ Nothing else is needed: the Worker has no secrets and no variables today (`wrang
 - The fingerprinted files are kept for a year: `curl -sI` one gallery picture (a `file` of `src/data/gallery-frames.ts`, under
   `/gallery/`) and one hashed file under `/assets/` (one the page's HTML names) each print `cache-control: public, max-age=31536000,
   immutable`, once, while `curl -sI https://grahsaboot.in/` still prints `max-age=0, must-revalidate`. On the old address a gallery
-  picture is answered 200 there, not moved, like a hashed file. All of it was seen under local `wrangler dev` (the old address with
-  `--local-upstream grahsaboot.grahsaboot.workers.dev`) and is not yet checked in production: look at the first deploy. A name that no
-  longer exists is answered with the page (200) and, because the rule goes by the path, with the same year-long header: only a tab
-  that still holds an old list asks for one.
+  picture is answered 200 there, not moved, like a hashed file. A name under those two folders that is not there
+  (`/gallery/gerd-ethiopia/nope.webp`, `/assets/Gone-12345678.js`) is a real 404 with no body, never the home page; because the rule
+  goes by the path, that 404 carries the same year-long header too (a browser may keep it for that name). All of it was seen under
+  local `wrangler dev` (the old address with `--local-upstream grahsaboot.grahsaboot.workers.dev`) and is not yet checked in
+  production: look at the first deploy.
 - `/robots.txt` and `/sitemap.xml` answer with their own text (`User-agent: *`, and a `<urlset` of three pages, all on
   `https://grahsaboot.in`), and `/og.png` is an image (`content-type: image/png`, 1280 x 640, `grahsaboot.in` at the bottom left,
   and "Contains modified Copernicus Sentinel data 2018, 2025" under the picture: one credit for each of the two years it shows). A
-  missing file is answered with the app's HTML by the single page app's fallback, so look at the body, not only the status.
+  missing file outside `/assets/` and `/gallery/` is answered with the app's HTML by the Worker's fallback, so look at the body, not
+  only the status.
 - `/api/tle` returns a JSON array of 5 objects. `/api/nothing` is a JSON 404 `{"error":"NOT_FOUND"}`; `POST /api/tle` is 405. On the
   own domain, re-check that the Worker's `cache.put` works for `/api/tle` (the note on custom domains in TODOS.md, under "Put place
   search behind the Worker with a cache and a second geocoder").
@@ -92,6 +94,12 @@ plan's daily limit, and a page still open from the old address may ask for the a
 Past 0.8 s of waiting for CelesTrak (from some regions its origin never answers), it answers from the bundled snapshot with
 `x-gs-stale: 1` and lets the refresh finish in the background for the next visitor, so nobody waits on a spinner. Everything else
 goes to the static assets. Its JSON answers carry `X-Content-Type-Options: nosniff`.
+
+`not_found_handling` is `none`: the assets answer a name that is not there with a 404. The two excluded folders never reach the
+Worker, so a deleted hashed file or picture there is a real 404 and never the home page under the year-long header those folders
+carry. An address of the app (`/new`, `/privacy`, one typed in) is no file: the Worker asks the assets for it and, on a 404 for GET
+or HEAD, serves the home page (`/`), as the single page mode did. A tab opened before a deploy that asks for a chunk the deploy
+deleted gets that 404; `src/main.tsx` reloads it once (`vite:preloadError`).
 
 ## Headers and the content security policy
 

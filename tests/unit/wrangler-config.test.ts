@@ -21,4 +21,7 @@ describe('wrangler.jsonc', () => {
   it('runs the Worker first for every path but the fingerprinted files: the old address can move, the assets and the gallery pictures cost no Worker request', () => {
     expect(wrangler.assets.run_worker_first).toEqual(['/*', '!/assets/*', '!/gallery/*'])
   })
+  it('has the assets answer a name that is not there with a 404: a deleted hashed file is never the page under its year-long header (the Worker gives the app its page)', () => {
+    expect(wrangler.assets.not_found_handling).toBe('none')
+  })
 })

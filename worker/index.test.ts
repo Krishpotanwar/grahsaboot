@@ -101,6 +101,86 @@ describe('worker entry', () => {
   })
 })
 
+// wrangler.jsonc has the assets answer a name that is not there with a 404 ("none"): a deleted hashed file under /assets/ or /gallery/
+// is then a real 404 and never the page under the year-long header those folders carry. Those two folders do not come through this
+// Worker. The addresses of the app are no files, so this Worker gives them the page, as single-page mode did.
+describe('an address that is no file', () => {
+  const PAGE = '<!doctype html><title>GrahSaboot</title>'
+  const assets = () => ({
+    fetch: vi.fn(async (req: Request) =>
+      new URL(req.url).pathname === '/'
+        ? new Response(PAGE, { headers: { 'content-type': 'text/html' } })
+        : new Response(null, { status: 404 }),
+    ),
+  })
+
+  it('gets the page of the app, for GET and HEAD, whatever the address', async () => {
+    const paths = ['/new', '/privacy', '/explore?lat=18.99&lon=73.06', '/i/anything', '/nothing', '/a/b/c']
+    for (const method of ['GET', 'HEAD']) {
+      for (const path of paths) {
+        const a = assets()
+        const res = await worker.fetch(
+          new Request(`https://app.example${path}`, { method }),
+          { ASSETS: a },
+          ctx,
+        )
+        expect(res.status, `${method} ${path}`).toBe(200)
+        expect(res.headers.get('content-type'), `${method} ${path}`).toBe('text/html')
+        if (method === 'GET') expect(await res.text(), path).toBe(PAGE)
+        // the page is asked for as a request of its own with the person's own method and headers, after the address itself
+        const [first, second] = a.fetch.mock.calls.map(([r]) => r)
+        expect(new URL(first!.url).pathname + new URL(first!.url).search, path).toBe(path)
+        expect([second!.url, second!.method], path).toEqual(['https://app.example/', method])
+      }
+    }
+  })
+
+  it('keeps the headers of the person who asked, the conditional ones too', async () => {
+    const a = assets()
+    await worker.fetch(
+      new Request('https://app.example/new', { headers: { 'if-none-match': '"abc"', accept: 'text/html' } }),
+      { ASSETS: a },
+      ctx,
+    )
+    const second = a.fetch.mock.calls[1]![0]
+    expect([second.headers.get('if-none-match'), second.headers.get('accept')]).toEqual([
+      '"abc"',
+      'text/html',
+    ])
+  })
+
+  it('is left alone when it is a file: its answer, whatever it is, is the answer', async () => {
+    for (const status of [200, 304, 206, 500]) {
+      const a = { fetch: vi.fn(async () => new Response(null, { status })) }
+      const res = await worker.fetch(new Request('https://app.example/og.png'), { ASSETS: a }, ctx)
+      expect(res.status).toBe(status)
+      expect(a.fetch).toHaveBeenCalledOnce()
+    }
+  })
+
+  it('stays a 404 for a method that is not GET or HEAD: no page is made of a POST', async () => {
+    for (const method of ['POST', 'PUT', 'DELETE', 'OPTIONS']) {
+      const a = assets()
+      const res = await worker.fetch(
+        new Request('https://app.example/nothing', { method }),
+        { ASSETS: a },
+        ctx,
+      )
+      expect(res.status, method).toBe(404)
+      expect(a.fetch, method).toHaveBeenCalledOnce()
+    }
+  })
+
+  it('does not reach the page for the old address, which moves first, nor for /api/', async () => {
+    const a = assets()
+    const moved = await worker.fetch(new Request(`${OLD}/new`), { ASSETS: a }, ctx)
+    expect(moved.status).toBe(301)
+    const api = await worker.fetch(new Request('https://app.example/api/nothing'), { ASSETS: a }, ctx)
+    expect(api.status).toBe(404)
+    expect(a.fetch).not.toHaveBeenCalled()
+  })
+})
+
 const OLD = 'https://grahsaboot.grahsaboot.workers.dev'
 
 describe('the old workers.dev address', () => {

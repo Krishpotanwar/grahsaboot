@@ -10,7 +10,10 @@
   "assets": {
     "directory": "./dist",
     "binding": "ASSETS",
-    "not_found_handling": "single-page-application",
+    // A name that is not there is a 404 from the assets. The two folders below never reach the Worker, so this is what a deleted
+    // hashed file there gets: a real 404, never the page under the year-long header those folders carry (scripts/csp.ts). The
+    // Worker gives an address of the app (a route, one typed in) its page (worker/index.ts), as single-page mode did.
+    "not_found_handling": "none",
     // Every path reaches the Worker so the old address can move. The fingerprinted files go straight to the assets: the hashed
     // /assets/* (a page still open from the old address asks for them) and the gallery's pictures, and on the free plan each Worker
     // request counts toward the daily limit.

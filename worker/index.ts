@@ -88,7 +88,13 @@ export default {
         : (res ?? (await refresh))
     }
     if (url.pathname.startsWith('/api/')) return error(404, 'NOT_FOUND')
-    return env.ASSETS.fetch(req)
+    const res = await env.ASSETS.fetch(req)
+    // wrangler.jsonc has the assets answer a name that is not there with a 404 (not_found_handling "none"), so that a deleted hashed
+    // file under /assets/ or /gallery/, which Cloudflare answers without this Worker, is a real 404 and no copy of the page under the
+    // year-long header those folders carry. Here the 404 is an address of the app (a route such as /new, or one typed in): it gets
+    // the page, as single-page mode gave it. Only for GET and HEAD: no page is made of a POST.
+    if (res.status !== 404 || (req.method !== 'GET' && req.method !== 'HEAD')) return res
+    return env.ASSETS.fetch(new Request(new URL('/', req.url), req))
   },
   // The cron trigger's entry point. Never called until wrangler.jsonc gets a trigger, at activation.
   scheduled(_controller: unknown, env: Env, ctx: { waitUntil(p: Promise<unknown>): void }) {

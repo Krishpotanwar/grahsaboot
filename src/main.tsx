@@ -3,10 +3,10 @@ import { createRoot } from 'react-dom/client'
 import { App } from './app.tsx'
 import './styles.css'
 
-// A tab opened before a deploy asks for page files the deploy deleted, and the host answers with the home page, so a lazy page will
-// not load. Reload the tab once per session to get the new files. Not while offline (the files are not gone), not while the page is
-// being left (below), and not when the reload cannot be noted (blocked storage), which could repeat for ever: the error then fails
-// the page as before.
+// A tab opened before a deploy asks for page files the deploy deleted, and the host answers with a 404 (wrangler.jsonc, not_found_handling
+// "none"; a host that answers with the home page fails the import the same way), so a lazy page will not load. Reload the tab once per
+// session to get the new files. Not while offline (the files are not gone), not while the page is being left (below), and not when the
+// reload cannot be noted (blocked storage), which could repeat for ever: the error then fails the page as before.
 // shortcut: once per session, so a tab that sees a second deploy needs a hand reload, lifted by clearing the flag after a good load.
 const RELOADED = 'gs-stale-reload'
 
