@@ -201,7 +201,13 @@ describe('the old workers.dev address', () => {
     expect(ASSETS.fetch).not.toHaveBeenCalled()
   })
   it('cannot be steered to another host by a hostile path', async () => {
-    for (const path of ['//evil.example/x', '/\\evil.example', '/%5Cevil.example', '/@evil.example/x', '/?next=https://evil.example']) {
+    for (const path of [
+      '//evil.example/x',
+      '/\\evil.example',
+      '/%5Cevil.example',
+      '/@evil.example/x',
+      '/?next=https://evil.example',
+    ]) {
       const res = await worker.fetch(new Request(`${OLD}${path}`), { ASSETS }, ctx)
       expect(res.status, path).toBe(301)
       expect(new URL(res.headers.get('location')!).origin, path).toBe(config.siteOrigin)
