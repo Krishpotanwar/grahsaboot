@@ -21,7 +21,11 @@ export interface GalleryFrame {
 }
 
 export interface GalleryCase {
-  /** 'change': a change a person can see at 10 m. 'empty': a quiet place, where the change rule of the report finds no changed patch. */
+  /**
+   * What the change rule of the report (src/evidence/change.ts) says of the pair, when it is run live: 'change' states a changed area,
+   * 'empty' finds nothing. scripts/gallery/render.mts measures every case on the time-lapse's grid and on the report's, and renders
+   * nothing for a case that says something else.
+   */
   expect: 'change' | 'empty'
   /** The one sentence that says what to look for. Descriptive: it names what is on the ground, never a verdict. */
   lookFor: string
@@ -47,8 +51,7 @@ const EXTRAS = {
   },
   'noida-international-airport': {
     expect: 'change',
-    lookFor:
-      'Look at the green fields near Jewar in 2019, then the runway, apron and buildings on the same ground.',
+    lookFor: 'Look at the green fields near Jewar in 2019, then the runway and apron along the bottom edge.',
   },
   'mallanna-sagar-reservoir': {
     expect: 'change',
@@ -56,7 +59,8 @@ const EXTRAS = {
   },
   'pavagada-solar-park': {
     expect: 'change',
-    lookFor: 'Look at the dry fields and tracks in 2018, then the dark rectangular blocks that cover them.',
+    lookFor:
+      'Look at the fields and tracks in 2018, then the dark rectangular blocks that begin along the right edge.',
   },
   'gevra-coal-mine-korba': {
     expect: 'change',
@@ -84,6 +88,11 @@ const EXTRAS = {
     expect: 'change',
     lookFor:
       'Look at the green moss valley in September 2020, then the dark rough ground that fills it in October 2021.',
+  },
+  'kudremukh-forest': {
+    expect: 'empty',
+    lookFor:
+      'Look at the dark forest and the grass slopes between its patches in February 2018 and in February 2025.',
   },
   'sgnp-forest': {
     expect: 'empty',

@@ -34,11 +34,12 @@ export const EXAMPLES: Record<
   },
   'atal-setu-sewri': {
     name: 'Atal Setu (Mumbai Trans Harbour Link), Sewri end',
-    // Centre from the OpenStreetMap way "Mumbai Trans Harbour Link" (Overpass, 2026-11-05: 18.9992, 72.8621), moved 0.3 km E onto
-    // the sea link. The 2 km square fits the 9 km² limit.
+    // Centre from the OpenStreetMap way "Mumbai Trans Harbour Link" (Overpass, 2026-11-05: 18.9992, 72.8621), moved 60 m, at the
+    // Sewri end. A 2.9 km square (8.4 km², under the 9 km² limit): the sea link is thinner than the change rule's 30 m, so the
+    // square is wide enough to hold the works on the shore as well.
     aoi: {
       kind: 'site',
-      geometry: { type: 'Polygon', coordinates: [squareAround(72.865, 18.9995, 2000)] },
+      geometry: { type: 'Polygon', coordinates: [squareAround(72.8626, 18.9995, 2900)] },
     },
     dateFrom: '2017-12-01',
     dateTo: '2024-02-29',
@@ -47,7 +48,7 @@ export const EXAMPLES: Record<
     place: {
       name: 'Atal Setu (Mumbai Trans Harbour Link), Sewri end',
       lat: 18.9995,
-      lon: 72.865,
+      lon: 72.8626,
       bbox: null,
     },
   },
@@ -67,45 +68,47 @@ export const EXAMPLES: Record<
   },
   'noida-international-airport': {
     name: 'Noida International Airport, Jewar',
-    // Centre from OpenStreetMap Nominatim, the aerodrome (2026-11-05: 28.1717, 77.6089), moved 0.5 km N onto the runway and apron.
-    // The 2 km square fits the 9 km² limit.
+    // Centre from OpenStreetMap Nominatim, the aerodrome (2026-11-05: 28.1717, 77.6089), moved 1.5 km N onto the north edge of the
+    // airfield: a square on the whole airfield is mostly changed ground, and the change rule then cannot tell a change from a
+    // difference in overall colour. The 2 km square fits the 9 km² limit.
     aoi: {
       kind: 'site',
-      geometry: { type: 'Polygon', coordinates: [squareAround(77.6089, 28.176, 2000)] },
+      geometry: { type: 'Polygon', coordinates: [squareAround(77.6089, 28.185, 2000)] },
     },
     dateFrom: '2019-01-01',
     dateTo: '2026-03-31',
     before: '2019-03-06',
     after: '2026-03-06',
-    place: { name: 'Noida International Airport, Jewar', lat: 28.176, lon: 77.6089, bbox: null },
+    place: { name: 'Noida International Airport, Jewar', lat: 28.185, lon: 77.6089, bbox: null },
   },
   'mallanna-sagar-reservoir': {
     name: 'Mallanna Sagar reservoir, Siddipet',
-    // Centre from the OpenStreetMap Nominatim water polygon (2026-11-05: 17.9636, 78.7384), moved 1.3 km W onto the embankment.
-    // The 2 km square fits the 9 km² limit.
+    // Centre from the OpenStreetMap Nominatim water polygon (2026-11-05: 17.9636, 78.7384), moved 2.3 km W onto the embankment and
+    // the farmland beside it, so that the water is not half of the square. The 2 km square fits the 9 km² limit.
     aoi: {
       kind: 'site',
-      geometry: { type: 'Polygon', coordinates: [squareAround(78.7261, 17.9636, 2000)] },
+      geometry: { type: 'Polygon', coordinates: [squareAround(78.71665, 17.9636, 2000)] },
     },
     dateFrom: '2017-12-01',
     dateTo: '2025-03-31',
     before: '2018-02-23',
     after: '2025-03-13',
-    place: { name: 'Mallanna Sagar reservoir, Siddipet', lat: 17.9636, lon: 78.7261, bbox: null },
+    place: { name: 'Mallanna Sagar reservoir, Siddipet', lat: 17.9636, lon: 78.71665, bbox: null },
   },
   'pavagada-solar-park': {
     name: 'Pavagada Solar Park, Tumakuru',
-    // Centre from the OpenStreetMap Nominatim park polygon (2026-11-05: 14.2365, 77.4207), moved 1.4 km S and 0.8 km E onto the
-    // panel blocks. The 2 km square fits the 9 km² limit.
+    // Centre from the OpenStreetMap Nominatim park polygon (2026-11-05: 14.2365, 77.4207), moved 1.7 km W and 0.9 km S, to the west
+    // edge of the panel blocks: a square on the panels is mostly changed ground, and the change rule then cannot tell a change from a
+    // difference in overall colour. The 2 km square fits the 9 km² limit.
     aoi: {
       kind: 'site',
-      geometry: { type: 'Polygon', coordinates: [squareAround(77.4281, 14.2239, 2000)] },
+      geometry: { type: 'Polygon', coordinates: [squareAround(77.40491, 14.2284, 2000)] },
     },
     dateFrom: '2017-12-01',
     dateTo: '2025-02-28',
     before: '2018-02-23',
     after: '2025-02-26',
-    place: { name: 'Pavagada Solar Park, Tumakuru', lat: 14.2239, lon: 77.4281, bbox: null },
+    place: { name: 'Pavagada Solar Park, Tumakuru', lat: 14.2284, lon: 77.40491, bbox: null },
   },
   'gevra-coal-mine-korba': {
     name: 'Gevra open-cast coal mine, Korba',
@@ -151,17 +154,17 @@ export const EXAMPLES: Record<
   },
   'gerd-ethiopia': {
     name: 'Grand Ethiopian Renaissance Dam',
-    // Centre from Wikipedia (11.2153, 35.0931) and the OpenStreetMap dam way (11.2144, 35.0925), read 2026-11-05. The 2 km square
-    // fits the 9 km² limit.
+    // Centre from Wikipedia (11.2153, 35.0931) and the OpenStreetMap dam way (11.2144, 35.0925), read 2026-11-05, moved 1.0 km W
+    // onto the gorge and the west end of the wall, so that the lake is not half of the square. The 2 km square fits the 9 km² limit.
     aoi: {
       kind: 'site',
-      geometry: { type: 'Polygon', coordinates: [squareAround(35.093, 11.215, 2000)] },
+      geometry: { type: 'Polygon', coordinates: [squareAround(35.08383, 11.215, 2000)] },
     },
     dateFrom: '2017-12-01',
     dateTo: '2025-02-28',
     before: '2018-02-14',
     after: '2025-02-17',
-    place: { name: 'Grand Ethiopian Renaissance Dam', lat: 11.215, lon: 35.093, bbox: null },
+    place: { name: 'Grand Ethiopian Renaissance Dam', lat: 11.215, lon: 35.08383, bbox: null },
   },
   'hk-third-runway': {
     name: 'Hong Kong airport third runway',
@@ -190,6 +193,20 @@ export const EXAMPLES: Record<
     before: '2020-09-04',
     after: '2021-10-31',
     place: { name: 'Geldingadalir lava field, Fagradalsfjall', lat: 63.892, lon: -22.27, bbox: null },
+  },
+  'kudremukh-forest': {
+    name: 'Kudremukh National Park, forest and grass slopes',
+    // Centre from the OpenStreetMap Nominatim park (2026-11-05: 13.2540, 75.1831), moved 0.3 km E and 0.4 km S. A quiet place:
+    // protected evergreen forest on the Western Ghats. The 2 km square fits the 9 km² limit.
+    aoi: {
+      kind: 'site',
+      geometry: { type: 'Polygon', coordinates: [squareAround(75.1861, 13.25, 2000)] },
+    },
+    dateFrom: '2017-12-01',
+    dateTo: '2025-02-28',
+    before: '2018-02-21',
+    after: '2025-02-19',
+    place: { name: 'Kudremukh National Park, forest and grass slopes', lat: 13.25, lon: 75.1861, bbox: null },
   },
   'sgnp-forest': {
     name: 'Sanjay Gandhi National Park, forest interior',

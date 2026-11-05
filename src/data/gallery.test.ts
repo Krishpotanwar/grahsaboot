@@ -22,11 +22,9 @@ const bytesOf = (file: string) => readFileSync(join(DIR, file))
 const hash8 = (b: Uint8Array) => createHash('sha256').update(b).digest('hex').slice(0, 8)
 
 describe('the gallery cases', () => {
-  // The plan asks for two quiet places. Of the three that were proposed, only one shows no changed patch under the change rule
-  // (scripts/gallery/render.mts stops on one that does), so one ships until another is found.
-  it('are twelve big changes and the quiet places that show no changed patch', () => {
+  it('are twelve big changes and two quiet places', () => {
     expect(entries.filter(([, c]) => c.expect === 'change')).toHaveLength(12)
-    expect(entries.filter(([, c]) => c.expect === 'empty').length).toBeGreaterThanOrEqual(1)
+    expect(entries.filter(([, c]) => c.expect === 'empty')).toHaveLength(2)
     expect(new Set(entries.map(([, c]) => c.expect))).toEqual(new Set(['change', 'empty']))
   })
 
@@ -91,7 +89,7 @@ describe('the pre-rendered frames', () => {
         const m = FILE.exec(f.file)
         expect(m, `${id} ${f.file}`).not.toBeNull()
         expect([m![1], m![2]], f.file).toEqual([id, f.date])
-        // a missing file is answered with the home page, status 200, so the file has to be read here
+        // a file that is not there must fail this test, not be skipped: the dev server answers it with the home page, status 200
         expect(m![3], f.file).toBe(hash8(bytesOf(f.file)))
       }
   })
