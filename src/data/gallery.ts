@@ -43,7 +43,7 @@ const EXTRAS = {
   'atal-setu-sewri': {
     expect: 'change',
     lookFor:
-      'Look at the shore and mudflats at Sewri in 2018, then the long road curving out over the water.',
+      'Look at the shore and murky water off Sewri in 2018, then the long road curving out over the water.',
   },
   'mumbai-coastal-road-haji-ali': {
     expect: 'change',
@@ -64,7 +64,8 @@ const EXTRAS = {
   },
   'gevra-coal-mine-korba': {
     expect: 'change',
-    lookFor: 'Look at the pit and the pale spoil heaps beside it in March 2018 and in February 2025.',
+    lookFor:
+      'Look at the pit lake and pale heaps in March 2018, then the ringed, terraced heaps in February 2025.',
   },
   'wayanad-landslide-2024': {
     expect: 'change',
@@ -87,7 +88,7 @@ const EXTRAS = {
   'fagradalsfjall-lava-2021': {
     expect: 'change',
     lookFor:
-      'Look at the green moss valley in September 2020, then the dark rough ground that fills it in October 2021.',
+      'Look at the green-brown ground in September 2020, then the black ground with pale patches in October 2021.',
   },
   'kudremukh-forest': {
     expect: 'empty',
