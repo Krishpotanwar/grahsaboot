@@ -37,6 +37,7 @@ Nothing else is needed: the Worker has no secrets and no variables today (`wrang
   `/assets/` (one the page's HTML names) is still answered 200 there, not moved. `curl -sI https://grahsaboot.in/ | grep -i content-security-policy`
   prints the policy: the headers survive the Worker running first. That was seen under local `wrangler dev` and is not yet
   checked in production: look at the first deploy.
+- `curl -sI http://grahsaboot.in/explore` answers 301 with `location: https://grahsaboot.in/explore`.
 - The fingerprinted files are kept for a year: `curl -sI` one gallery picture (a `file` of `src/data/gallery-frames.ts`, under
   `/gallery/`) and one hashed file under `/assets/` (one the page's HTML names) each print `cache-control: public, max-age=31536000,
   immutable`, once, while `curl -sI https://grahsaboot.in/` still prints `max-age=0, must-revalidate`. On the old address a gallery

@@ -55,6 +55,9 @@ export default {
     // sends them straight to the assets, which a page still open from the old address may ask for.
     if (url.hostname === OLD_HOST)
       return Response.redirect(`${config.siteOrigin}${url.pathname}${url.search}`, 301)
+    // Plain http moves to https: crypto.randomUUID and crypto.subtle exist only on https pages, and "Always Use HTTPS" may be off.
+    if (url.protocol === 'http:' && url.hostname === new URL(config.siteOrigin).hostname)
+      return Response.redirect(`${config.siteOrigin}${url.pathname}${url.search}`, 301)
     if (url.pathname === '/api/tle') {
       if (req.method !== 'GET' && req.method !== 'HEAD')
         return error(405, 'METHOD_NOT_ALLOWED', { allow: 'GET, HEAD' })

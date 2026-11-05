@@ -219,3 +219,26 @@ describe('the old workers.dev address', () => {
     expect(await api.json()).toEqual({ error: 'NOT_FOUND' })
   })
 })
+
+// The own domain can be reached over plain http (a link or a typed address, the zone's "Always Use HTTPS" may be off). The app
+// cannot save anything there: crypto.randomUUID and crypto.subtle exist only on https pages. So the Worker moves it, on every path.
+describe('plain http on the own domain', () => {
+  const HOST = new URL(config.siteOrigin).hostname
+
+  it('answers with a permanent move to https, same path and query', async () => {
+    const res = await worker.fetch(new Request(`http://${HOST}/explore?x=1`), { ASSETS }, ctx)
+    expect(res.status).toBe(301)
+    expect(res.headers.get('location')).toBe(`https://${HOST}/explore?x=1`)
+    expect(ASSETS.fetch).not.toHaveBeenCalled()
+  })
+  it('serves https as before (a move here would loop)', async () => {
+    const res = await worker.fetch(new Request(`https://${HOST}/`), { ASSETS }, ctx)
+    expect(res.status).toBe(200)
+    expect(await res.text()).toBe('<!doctype html>')
+  })
+  it('moves no other host: wrangler dev on http://localhost keeps working', async () => {
+    const res = await worker.fetch(new Request('http://localhost:8787/'), { ASSETS }, ctx)
+    expect(res.status).toBe(200)
+    expect(await res.text()).toBe('<!doctype html>')
+  })
+})
