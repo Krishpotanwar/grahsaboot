@@ -459,8 +459,9 @@ for (const [what, answer] of [
 }
 
 // NASA draws black where a day has no picture (the polar night, the strip of a missing orbit): the globe must show the Blue Marble there.
-// Every daily tile here is half pure black and half gold, over a Blue Marble that is flat blue. The middle of the globe is read as it is
-// drawn: it holds the gold where NASA has a picture and the blue where it has none, and not one black pixel.
+// Every daily tile here is half pure black and half gold, over a Blue Marble that is flat blue. The globe is read as it is drawn, at points
+// within 50 degrees of its centre (always across a whole tile of the daily layer, whatever the zoom and the engine, so both halves are met):
+// it holds the gold where NASA has a picture and the blue where it has none, and not one black point.
 test('where NASA has no picture the globe shows the Blue Marble, not the black, and the caption stays', async ({
   page,
 }) => {
@@ -478,26 +479,29 @@ test('where NASA has no picture the globe shows the Blue Marble, not the black, 
   await page.waitForFunction(() => (window as any).__gs.map.loaded()) // every tile has come in
   const share = await page.evaluate(() => {
     const map = (window as any).__gs.map
-    map.redraw() // the canvas keeps no picture between frames: it is read in the task that draws it
-    const half = Math.round(80 * devicePixelRatio) // the middle 160 css px, well inside the globe on every screen
+    map.redraw() // the canvas keeps no picture between frames: it is copied in the task that draws it
     const canvas = map.getCanvas() as HTMLCanvasElement
-    const crop = document.createElement('canvas')
-    crop.width = crop.height = 2 * half
-    const context = crop.getContext('2d', { willReadFrequently: true })!
-    const [x, y] = [Math.round(canvas.width / 2) - half, Math.round(canvas.height / 2) - half]
-    context.drawImage(canvas, x, y, 2 * half, 2 * half, 0, 0, 2 * half, 2 * half)
-    const px = context.getImageData(0, 0, 2 * half, 2 * half).data
-    const count = { black: 0, gold: 0, blue: 0 }
-    for (let i = 0; i < px.length; i += 4) {
-      const [r, g, b] = [px[i]!, px[i + 1]!, px[i + 2]!]
-      if (Math.max(r, g, b) < 40) count.black++
-      else if (r > 200 && g > 150 && b < 100) count.gold++
-      else if (r < 80 && b > 150) count.blue++
-    }
-    const all = px.length / 4
-    return { black: count.black / all, gold: count.gold / all, blue: count.blue / all }
+    const snapshot = document.createElement('canvas')
+    snapshot.width = canvas.width
+    snapshot.height = canvas.height
+    const context = snapshot.getContext('2d', { willReadFrequently: true })!
+    context.drawImage(canvas, 0, 0)
+    const scale = canvas.width / canvas.getBoundingClientRect().width // css px to canvas px
+    const { lng, lat } = map.getCenter()
+    const count = { black: 0, gold: 0, blue: 0, all: 0 }
+    for (const dLat of [-15, 0, 15])
+      for (let dLng = -50; dLng <= 50; dLng += 2) {
+        const at = map.project([lng + dLng, lat + dLat])
+        const px = context.getImageData(Math.round(at.x * scale), Math.round(at.y * scale), 1, 1).data
+        const [r, g, b] = [px[0]!, px[1]!, px[2]!]
+        if (Math.max(r, g, b) < 40) count.black++
+        else if (r > 200 && g > 150 && b < 100) count.gold++
+        else if (r < 80 && b > 150) count.blue++
+        count.all++
+      }
+    return { black: count.black / count.all, gold: count.gold / count.all, blue: count.blue / count.all }
   })
-  expect(share.black, 'the share of the middle of the globe that is black').toBe(0)
+  expect(share.black, 'the share of the globe that is black').toBe(0)
   expect(share.gold, 'the share that is NASA picture').toBeGreaterThan(0.25)
   expect(share.blue, 'the share that is the Blue Marble').toBeGreaterThan(0.25)
   await expect(caption(page)).toBeVisible()
