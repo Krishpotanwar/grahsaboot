@@ -287,7 +287,8 @@ describe("the night shade of createMap's map", () => {
 })
 
 // The picture itself (a JPEG, turned into pixels by the browser) is proved in the browser, tests/e2e/globe.spec.ts; what is held here is
-// what MapLibre sees of the request: the address, the signal, and the error it tells "no such tile" by.
+// what MapLibre sees of the request: the address, the signal, and the error it tells "no such tile" by. With the browser's decoder and
+// canvas stubbed, the last cases also hold what becomes of the decoded picture: closed on every path, and an aborted tile dropped.
 describe('the protocol of the daily tiles', () => {
   afterEach(() => void vi.unstubAllGlobals())
 
@@ -310,5 +311,76 @@ describe('the protocol of the daily tiles', () => {
     const asked = loadDailyTile({ url: 'gs-daily://https://nasa.example/a/2/1/3.jpg' }, new AbortController())
     await expect(asked).rejects.toBeInstanceOf(AJAXError)
     await expect(asked).rejects.toMatchObject({ status: 404, url: 'https://nasa.example/a/2/1/3.jpg' })
+  })
+
+  // The loader keeps one canvas for every tile, made when the first one is drawn, so each case loads a fresh copy of the module: none
+  // depends on the tiles before it. What the browser hands the loader is stubbed: a decoded picture, a canvas context, the last bitmap.
+  const TILE = { url: 'gs-daily://https://nasa.example/a/2/1/3.jpg' }
+  const freshLoader = async () => {
+    vi.resetModules()
+    const { loadDailyTile: load } = await import('./createMap.ts')
+    const photo = { width: 2, height: 1, close: vi.fn() }
+    const made = { tag: 'the bitmap made from the pixels' }
+    const context = {
+      canvas: { width: 0, height: 0 },
+      drawImage: vi.fn(),
+      getImageData: vi.fn(() => ({ data: new Uint8ClampedArray(8) })),
+    }
+    const getContext = vi.fn((): object | null => context)
+    const decode = vi.fn(async (source: unknown) => (source instanceof Blob ? photo : made))
+    vi.stubGlobal('fetch', async () => new Response(new Blob(['jpeg'])))
+    vi.stubGlobal('createImageBitmap', decode)
+    vi.stubGlobal('document', { createElement: () => ({ getContext }) })
+    vi.stubGlobal(
+      'ImageData',
+      class {
+        constructor(
+          readonly data: unknown,
+          readonly width: number,
+          readonly height: number,
+        ) {}
+      },
+    )
+    return { load, photo, made, context, getContext, decode }
+  }
+
+  it('closes the decoded picture when the canvas has no 2d context', async () => {
+    const { load, photo, getContext } = await freshLoader()
+    getContext.mockReturnValue(null)
+    await expect(load(TILE, new AbortController())).rejects.toBeInstanceOf(TypeError)
+    expect(photo.close).toHaveBeenCalledOnce()
+  })
+
+  it('closes the decoded picture when drawing it throws', async () => {
+    const { load, photo, context } = await freshLoader()
+    context.drawImage.mockImplementation(() => {
+      throw new Error('draw failed')
+    })
+    await expect(load(TILE, new AbortController())).rejects.toThrow('draw failed')
+    expect(photo.close).toHaveBeenCalledOnce()
+  })
+
+  it('drops a tile aborted during the decode: it rejects, the picture is closed and no pixel is read', async () => {
+    const { load, photo, made, context, decode } = await freshLoader()
+    const abort = new AbortController()
+    decode.mockImplementation(async (source: unknown) => {
+      if (!(source instanceof Blob)) return made
+      abort.abort()
+      return photo
+    })
+    await expect(load(TILE, abort)).rejects.toHaveProperty('name', 'AbortError')
+    expect(photo.close).toHaveBeenCalledOnce()
+    expect(context.drawImage).not.toHaveBeenCalled()
+    expect(context.getImageData).not.toHaveBeenCalled()
+    expect(decode).toHaveBeenCalledOnce()
+  })
+
+  it("turns a tile into one bitmap made from its pixels at the picture's own size, closing the picture once", async () => {
+    const { load, photo, made, context, decode } = await freshLoader()
+    expect(await load(TILE, new AbortController())).toEqual({ data: made })
+    expect(photo.close).toHaveBeenCalledOnce()
+    expect(context.drawImage).toHaveBeenCalledWith(photo, 0, 0)
+    expect(context.getImageData).toHaveBeenCalledWith(0, 0, 2, 1)
+    expect(decode.mock.calls[1]![0]).toMatchObject({ width: 2, height: 1 })
   })
 })
