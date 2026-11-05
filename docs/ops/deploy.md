@@ -99,7 +99,9 @@ it until a hard reload (Ctrl or Cmd + Shift + R), so tell anyone who sees a blan
 ## What the Worker does (and why)
 
 A request for the old address (`grahsaboot.grahsaboot.workers.dev`) is answered first, whatever its path, with a 301 to the same
-path and query on `config.siteOrigin`, `/api/tle` included. `wrangler.jsonc` runs the Worker first for every path except the
+path and query on `config.siteOrigin`, `/api/tle` included. A plain-http request for the own domain is answered next with a 301 to
+the same path and query on https: the app needs a secure page (`crypto.randomUUID`, `crypto.subtle`), and this keeps that true
+whatever Cloudflare's "Always Use HTTPS" setting is. `wrangler.jsonc` runs the Worker first for every path except the
 fingerprinted files, the hashed `/assets/*` and the gallery's pictures `/gallery/*` (`run_worker_first: ["/*", "!/assets/*",
 "!/gallery/*"]`), so the old address can be moved; those stay off the Worker because each Worker request counts toward the free
 plan's daily limit, and a page still open from the old address may ask for the assets. `/api/tle` answers from the edge cache.
