@@ -2,7 +2,7 @@
 
 The app is one Cloudflare Worker, `grahsaboot`, serving the built site from `dist/` (static assets) and `/api/tle`. Its address
 is https://grahsaboot.in (a Custom Domain: `routes` in `wrangler.jsonc`). The first address, https://grahsaboot.grahsaboot.workers.dev,
-stays on and answers every path with a permanent 301 to the same path and query on the own domain. Pushing to GitHub deploys
+stays on and answers every path, except the fingerprinted files under `/assets/` and `/gallery/`, with a permanent 301 to the same path and query on the own domain. Pushing to GitHub deploys
 nothing; a deploy is a command, run by the owner (or by someone the owner told to, for that deploy).
 
 ## One time
@@ -19,6 +19,10 @@ Nothing else is needed: the Worker has no secrets and no variables today (`wrang
    content security policy guards, then the build with accounts and its guards) and then `wrangler deploy`. Never deploy
    straight after `npm run e2e` without it: the e2e builds into `dist-e2e/` and `dist-accounts-e2e/`, but only `check` rebuilds
    `dist/`.
+   Before the first deploy of this version (it adds the Custom Domain, the 301 from the old address and the gallery), the zone
+   `grahsaboot.in` shows Active in Cloudflare. Right after `npm run deploy`, open https://grahsaboot.in/ before anything else: it
+   must answer 200 with the page and a valid certificate. If it does not, roll back at once. The 301 carries no cache lifetime, so
+   a browser that was moved keeps the move, and a rollback does not undo that.
 3. Smoke the live site (below). On a failure, roll back at once.
 
 `npm run deploy` always ships the build WITHOUT accounts. Switching accounts on is a different, owner-only procedure
@@ -68,6 +72,9 @@ Nothing else is needed: the Worker has no secrets and no variables today (`wrang
   sheet opens on a phone. Play it: the pictures in order, each with its place, its date and satellite, the site's address and
   "Contains modified Copernicus Sentinel data" on every frame.
 - Open the Google Earth older-photos link once from Look closer; if the history timeline does not open, remove the link (the plain Google Earth link stays).
+- At 1440 px and 390 px the home page shows "Real places, before and after" below the first screen: 14 cards (two marked "A place to
+  compare with"), 28 pictures answering 200 `image/webp` from `/gallery/`, no console error. "Run it live" on one card opens
+  `/new?example=<id>` with its before and after. Nothing is asked of Earth Search or Planetary Computer before "Open the workbench".
 - The worked example opens (`/new?example=navi-mumbai-airport`, then the review step's open button): both photos appear in
   about 10 s and the whole list of passes follows.
 - The map opens in the workbench (tier 2 and up), the report page shows its preview and downloads.
@@ -79,6 +86,10 @@ do.
 
 `npx wrangler rollback` returns to the previous version. Versions: `npx wrangler versions list`. A browser that has followed the
 old address's 301 remembers it, so a rollback does not bring those visitors back to the old address.
+
+After a rollback, purge the site's cache in Cloudflare. A deleted hashed name answers a real 404 that carries the year-long header,
+and the older version brings that name back. The purge clears Cloudflare's copies only: a browser that already holds the 404 keeps
+it until a hard reload (Ctrl or Cmd + Shift + R), so tell anyone who sees a blank page after a rollback to hard-reload.
 
 ## Logs
 

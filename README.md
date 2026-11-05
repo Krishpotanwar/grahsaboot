@@ -626,7 +626,7 @@ Sign-in with Google, saving, and a server re-check of every photo are written an
 
 - **Live:** the Look closer box (Street View and Google Earth links, and a button that starts a Street View note), the Sharper viewing aid, a faster photo reader, two small fixes (dates, and a tab left open across an update), the "What we measured" block in the report, the time-lapse page "Watch it change" (with its two entry links on the home screen), and a switch that hides the satellites.
 - **Building blocks:** the change rule is on a screen (the "What we measured" block) and the same-season picker is used by the time-lapse; the share-link codec is built and tested but has no screen yet.
-- **Not built:** the plain line the time-lapse could show when 10 m photos cannot support a claim, the gallery of real big changes, a share link you can use, and the hand-over of two photos from the time-lapse into a full investigation (today its link opens the same place as a new investigation). What is not built is a plan that may change, not a promise.
+- **Not built:** the plain line the time-lapse could show when 10 m photos cannot support a claim, a share link you can use, and the hand-over of two photos from the time-lapse into a full investigation (today its link opens the same place as a new investigation). What is not built is a plan that may change, not a promise.
 
 ## Documents
 
