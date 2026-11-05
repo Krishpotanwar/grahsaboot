@@ -66,4 +66,19 @@ export const explore = {
   credit: (years: number[]) =>
     `${copy.attribution.sentinelYears(years)}. Scenes found through the Earth Search catalogue, with Planetary Computer as the fallback.`,
   handOver: 'Open this place as an investigation',
+
+  /** The home screen's gallery (src/ui/GalleryPanel.tsx): real places with two dated pictures each, shown before anything is asked of the catalogue. */
+  gallery: {
+    title: 'Real places, before and after',
+    intro:
+      'Two dated satellite pictures of each place. Each link opens the same place and dates on the real satellite data.',
+    /** The label of a place whose two pictures the change rule found nothing in: the card says so beside the pictures, never instead of them. */
+    quiet: 'A quiet place',
+    /** What the report prints for such a pair (`noPatch` in src/ui/copy-flow.ts), word for word; src/ui/copy-explore.test.ts keeps the two together. Not imported: that file is a 50 KB chunk. */
+    quietNote:
+      'The change rule (change-v1) found no changed patch of at least 0.3 ha and 30 m across between these two pictures. At 10 m a change this small cannot be told from seasons or noise.',
+    runLive: 'Run it live',
+    /** The link's name for a screen reader: the visible words first, then the place, so the links of the cards are not all the same. */
+    runLiveFor: (name: string) => `Run it live: ${name}`,
+  },
 } as const

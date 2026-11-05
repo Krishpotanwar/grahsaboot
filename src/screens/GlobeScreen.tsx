@@ -31,6 +31,8 @@ import { SearchBox } from '../ui/SearchBox.tsx'
 // Null in a build without accounts: the list is then not rendered, requested or loaded at all.
 const load = loadAccounts
 const LazyMine = load ? lazy(() => load().then((m) => ({ default: m.MyInvestigations }))) : null
+// The gallery and its frames list are a file of their own: the first screen does not wait for them.
+const LazyGallery = lazy(() => import('../ui/GalleryPanel.tsx').then((m) => ({ default: m.GalleryPanel })))
 
 const reducedMotion = () => matchMedia('(prefers-reduced-motion: reduce)').matches
 const EXAMPLE_PLACE = EXAMPLES['navi-mumbai-airport']!.place
@@ -185,100 +187,113 @@ export default function GlobeScreen() {
   )
 
   return (
-    <div
-      className={`grid min-h-[calc(100dvh-64px)] ${tier > 0 ? 'lg:grid-cols-[38%_1fr]' : 'lg:mx-auto lg:max-w-[40rem]'}`}
-    >
-      <section
-        className={`pointer-events-auto relative z-10 flex flex-col gap-6 bg-bg p-6 pb-10 lg:mt-0 lg:justify-center lg:p-12 ${tier > 0 ? 'mt-[calc(max(55dvh,320px)_-_64px)] justify-end' : ''}`}
+    <>
+      <div
+        className={`grid min-h-[calc(100dvh-64px)] ${tier > 0 ? 'lg:grid-cols-[38%_1fr]' : 'lg:mx-auto lg:max-w-[40rem]'}`}
       >
-        <h1 className="max-w-[18ch] text-[clamp(2.25rem,5vw,3.75rem)] font-bold leading-none tracking-[-0.04em]">
-          {copy.app.promise}
-        </h1>
-        <SearchBox onSelect={select} />
-        <div className="flex flex-wrap gap-3">
-          <Link
-            to={place ? placeToQuery(place) : '/new'}
-            className="inline-flex h-11 select-none items-center rounded-[6px] bg-fg px-4 font-medium text-bg transition-transform duration-100 hover:opacity-90 active:scale-[0.98]"
-          >
-            {place ? copy.nav.startHere : copy.nav.newInvestigation}
-          </Link>
-          {/* Beside the start button at every tier, icon only and ahead of the links, so it stays on the first line of the row. */}
-          <IconButton label={copy.sats.toggle} role="switch" aria-checked={!satsHidden} onClick={toggleSats}>
-            {satsHidden ? <EyeSlash size={20} weight="bold" /> : <Eye size={20} weight="bold" />}
-          </IconButton>
-          {place && (
-            // Our own button says what it costs and starts at once; a link to the same page waits for a tap (src/explore/startFlag.ts).
+        <section
+          className={`pointer-events-auto relative z-10 flex flex-col gap-6 bg-bg p-6 pb-10 lg:mt-0 lg:justify-center lg:p-12 ${tier > 0 ? 'mt-[calc(max(55dvh,320px)_-_64px)] justify-end' : ''}`}
+        >
+          <h1 className="max-w-[18ch] text-[clamp(2.25rem,5vw,3.75rem)] font-bold leading-none tracking-[-0.04em]">
+            {copy.app.promise}
+          </h1>
+          <SearchBox onSelect={select} />
+          <div className="flex flex-wrap gap-3">
             <Link
-              to={exploreHref(place)}
-              onClick={() => armStart(startKey(place))}
-              className="inline-flex h-11 select-none items-center rounded-[6px] border border-control px-4 font-medium text-fg transition-transform duration-100 hover:bg-panel active:scale-[0.98]"
+              to={place ? placeToQuery(place) : '/new'}
+              className="inline-flex h-11 select-none items-center rounded-[6px] bg-fg px-4 font-medium text-bg transition-transform duration-100 hover:opacity-90 active:scale-[0.98]"
             >
-              {explore.watch(LOAD_MB)}
+              {place ? copy.nav.startHere : copy.nav.newInvestigation}
             </Link>
-          )}
-        </div>
-        {/* The two quiet links, one group: -mx-4 lines their text up with the heading, and the hover fill still has room in the p-6. */}
-        <div className="-mx-4 -mt-3 flex flex-col items-start">
-          <Link
-            to="/new?example=navi-mumbai-airport"
-            className="inline-flex min-h-11 items-center text-balance rounded-[6px] px-4 text-fg-2 hover:bg-panel hover:text-fg"
-          >
-            {copy.nav.example}
-          </Link>
-          <Link
-            to={exploreHref(EXAMPLE_PLACE)}
-            className="inline-flex min-h-11 items-center text-balance rounded-[6px] px-4 text-fg-2 hover:bg-panel hover:text-fg"
-          >
-            {explore.exampleLink}
-          </Link>
-        </div>
-        {LazyMine && (
-          // Signed in: what this account has saved. Nothing at all (no gap) while signed out or before the list arrives.
-          <Optional>
-            <Suspense fallback={null}>
-              <LazyMine />
-            </Suspense>
-          </Optional>
-        )}
-        {tier === 0 && (
-          <p className="max-w-[60ch] text-sm text-fg-2" role="status">
-            {copy.map.staticNotice}
-          </p>
-        )}
-        {/* The daily picture is on the globe from tier 2, while it can be seen: its caption sits here on a small screen, and over the globe on a large one. */}
-        {tier >= 2 && dailyVisible && !desktop && <EarthOn />}
-        {(tier === 1 || tier === 2) && (
-          <div className="flex items-center gap-3 text-sm text-fg-2">
-            <span className="font-mono uppercase tracking-[0.06em]">{copy.map.lite}</span>
-            <Button size="sm" variant="ghost" onClick={() => setTierOverride(3)}>
-              {copy.map.switchFull}
-            </Button>
-          </div>
-        )}
-        {(!desktop || tier === 0) && panel}
-      </section>
-      {tier > 0 && (
-        <div className="relative hidden lg:block">
-          {/* The panel is held to the screen, not to this column, which grows with the text beside it: it must stay clear of MapLibre's controls whatever is added there. */}
-          <div className="sticky top-16 h-[calc(100dvh-4rem)]">
-            {/* right-14 / bottom-14 keep the panel off MapLibre's zoom buttons and attribution (bottom right of the map); a touch screen has 44 px controls, so it clears them by more. */}
-            {/* max-h is this column's height less that same bottom offset (3.5rem, 6rem on touch), so in a short window the panel stops at the header and scrolls inside, and never runs under it. */}
-            {desktop && panel && (
-              <div className="pointer-events-auto absolute bottom-14 right-14 z-20 flex max-h-[calc(100%_-_3.5rem)] flex-col pointer-coarse:bottom-24 pointer-coarse:right-18 pointer-coarse:max-h-[calc(100%_-_6rem)]">
-                {panel}
-              </div>
-            )}
-            {/* Bottom left, where nothing of MapLibre is; the globe under it still takes the pointer. At most 34ch wide, and narrower where the column is: 29rem is its own 24 px, a 16 px gap and the panel (352 px) with its offset from the edge (up to 72 px on a touch screen). */}
-            {tier >= 2 && dailyVisible && desktop && (
-              <div
-                className={`pointer-events-none absolute bottom-14 left-6 z-20 max-w-[min(34ch,calc(100%_-_29rem))] ${HALO}`}
+            {/* Beside the start button at every tier, icon only and ahead of the links, so it stays on the first line of the row. */}
+            <IconButton
+              label={copy.sats.toggle}
+              role="switch"
+              aria-checked={!satsHidden}
+              onClick={toggleSats}
+            >
+              {satsHidden ? <EyeSlash size={20} weight="bold" /> : <Eye size={20} weight="bold" />}
+            </IconButton>
+            {place && (
+              // Our own button says what it costs and starts at once; a link to the same page waits for a tap (src/explore/startFlag.ts).
+              <Link
+                to={exploreHref(place)}
+                onClick={() => armStart(startKey(place))}
+                className="inline-flex h-11 select-none items-center rounded-[6px] border border-control px-4 font-medium text-fg transition-transform duration-100 hover:bg-panel active:scale-[0.98]"
               >
-                <EarthOn />
-              </div>
+                {explore.watch(LOAD_MB)}
+              </Link>
             )}
           </div>
-        </div>
-      )}
-    </div>
+          {/* The two quiet links, one group: -mx-4 lines their text up with the heading, and the hover fill still has room in the p-6. */}
+          <div className="-mx-4 -mt-3 flex flex-col items-start">
+            <Link
+              to="/new?example=navi-mumbai-airport"
+              className="inline-flex min-h-11 items-center text-balance rounded-[6px] px-4 text-fg-2 hover:bg-panel hover:text-fg"
+            >
+              {copy.nav.example}
+            </Link>
+            <Link
+              to={exploreHref(EXAMPLE_PLACE)}
+              className="inline-flex min-h-11 items-center text-balance rounded-[6px] px-4 text-fg-2 hover:bg-panel hover:text-fg"
+            >
+              {explore.exampleLink}
+            </Link>
+          </div>
+          {LazyMine && (
+            // Signed in: what this account has saved. Nothing at all (no gap) while signed out or before the list arrives.
+            <Optional>
+              <Suspense fallback={null}>
+                <LazyMine />
+              </Suspense>
+            </Optional>
+          )}
+          {tier === 0 && (
+            <p className="max-w-[60ch] text-sm text-fg-2" role="status">
+              {copy.map.staticNotice}
+            </p>
+          )}
+          {/* The daily picture is on the globe from tier 2, while it can be seen: its caption sits here on a small screen, and over the globe on a large one. */}
+          {tier >= 2 && dailyVisible && !desktop && <EarthOn />}
+          {(tier === 1 || tier === 2) && (
+            <div className="flex items-center gap-3 text-sm text-fg-2">
+              <span className="font-mono uppercase tracking-[0.06em]">{copy.map.lite}</span>
+              <Button size="sm" variant="ghost" onClick={() => setTierOverride(3)}>
+                {copy.map.switchFull}
+              </Button>
+            </div>
+          )}
+          {(!desktop || tier === 0) && panel}
+        </section>
+        {tier > 0 && (
+          <div className="relative hidden lg:block">
+            {/* The panel is held to the screen, not to this column, which grows with the text beside it: it must stay clear of MapLibre's controls whatever is added there. */}
+            <div className="sticky top-16 h-[calc(100dvh-4rem)]">
+              {/* right-14 / bottom-14 keep the panel off MapLibre's zoom buttons and attribution (bottom right of the map); a touch screen has 44 px controls, so it clears them by more. */}
+              {/* max-h is this column's height less that same bottom offset (3.5rem, 6rem on touch), so in a short window the panel stops at the header and scrolls inside, and never runs under it. */}
+              {desktop && panel && (
+                <div className="pointer-events-auto absolute bottom-14 right-14 z-20 flex max-h-[calc(100%_-_3.5rem)] flex-col pointer-coarse:bottom-24 pointer-coarse:right-18 pointer-coarse:max-h-[calc(100%_-_6rem)]">
+                  {panel}
+                </div>
+              )}
+              {/* Bottom left, where nothing of MapLibre is; the globe under it still takes the pointer. At most 34ch wide, and narrower where the column is: 29rem is its own 24 px, a 16 px gap and the panel (352 px) with its offset from the edge (up to 72 px on a touch screen). */}
+              {tier >= 2 && dailyVisible && desktop && (
+                <div
+                  className={`pointer-events-none absolute bottom-14 left-6 z-20 max-w-[min(34ch,calc(100%_-_29rem))] ${HALO}`}
+                >
+                  <EarthOn />
+                </div>
+              )}
+            </div>
+          </div>
+        )}
+      </div>
+      {/* Under the first screen, not in its text column: the column keeps its place (the text is centred in it) whenever this arrives, and the sats panel and the caption keep theirs. */}
+      <Optional>
+        <Suspense fallback={null}>
+          <LazyGallery />
+        </Suspense>
+      </Optional>
+    </>
   )
 }

@@ -1,4 +1,6 @@
 import { describe, expect, it } from 'vitest'
+import { CHANGE_CONSTANTS, CHANGE_RECIPE, type ChangeResult } from '../evidence/change.ts'
+import { measuredText } from '../report/measured.ts'
 import { copy } from './copy.ts'
 import { explore } from './copy-explore.ts'
 
@@ -87,8 +89,50 @@ describe('the words of the time-lapse screen', () => {
     expect(explore.gap['timed-out']).toBe('Could not be loaded in time')
   })
 
+  // The whole words "no change": the report's own "found no changed patch" is a measured sentence, not that verdict.
   it('claims nothing of the kind of a verdict: no proof, no certainty, no "nothing changed"', () => {
     for (const l of lines)
-      expect(l, l).not.toMatch(/\bproof\b|\bprove|certain|guarantee|confirm|nothing changed|no change/i)
+      expect(l, l).not.toMatch(/\bproof\b|\bprove|certain|guarantee|confirm|nothing changed|\bno changes?\b/i)
+  })
+})
+
+describe('the words of the gallery', () => {
+  // A quiet place's pictures were run through the report's own rule; the card says what the report says, word for word.
+  const rule = (state: ChangeResult['state']) =>
+    measuredText({
+      change: {
+        recipe: CHANGE_RECIPE,
+        constants: CHANGE_CONSTANTS,
+        clearPixels: 143_491,
+        state,
+        shift: [0, 0, 0],
+      } as ChangeResult,
+      before: { date: '2018-02-21', clearPct: 92, sunElevation: null },
+      after: { date: '2025-02-19', clearPct: 88, sunElevation: null },
+    }).findings[0]
+
+  it('says the quiet places result as the report prints it for a pair with no changed patch, never as "no change"', () => {
+    expect(explore.gallery.quietNote).toBe(rule('nothing'))
+    expect(explore.gallery.quietNote).toBe(
+      'The change rule (change-v1) found no changed patch of at least 0.3 ha and 30 m across between these two pictures. At 10 m a change this small cannot be told from seasons or noise.',
+    )
+    // the neighbours differ, so the comparison is not vacuous
+    expect(explore.gallery.quietNote).not.toBe(rule('most-differs'))
+  })
+
+  it('labels a quiet place and names the link to run it live, by place', () => {
+    expect(explore.gallery.quiet).toBe('A quiet place')
+    expect(explore.gallery.runLive).toBe('Run it live')
+    expect(explore.gallery.runLiveFor('Gevra open-cast coal mine, Korba')).toBe(
+      'Run it live: Gevra open-cast coal mine, Korba',
+    )
+    expect(explore.gallery.runLiveFor('X').startsWith(explore.gallery.runLive)).toBe(true) // the visible words come first in the name
+  })
+
+  it('has a title and an intro that say what is shown and what each link does', () => {
+    expect(explore.gallery.title).toBe('Real places, before and after')
+    expect(explore.gallery.intro).toBe(
+      'Two dated satellite pictures of each place. Each link opens the same place and dates on the real satellite data.',
+    )
   })
 })

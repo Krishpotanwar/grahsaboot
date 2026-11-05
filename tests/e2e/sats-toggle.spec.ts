@@ -107,17 +107,19 @@ for (const [tier, name, size] of [
     // then read the three boxes together and read again until they agree.
     await expect(firstSat(page)).toBeVisible()
     await expect(async () => {
-      const { start, example, sw } = await page.evaluate(() => {
-        const box = (selector: string) => {
-          const r = document.querySelector(selector)!.getBoundingClientRect()
+      const { start, example, sw } = await page.evaluate((exampleLink) => {
+        const box = (el: Element) => {
+          const r = el.getBoundingClientRect()
           return { x: r.x, y: r.y, width: r.width }
         }
+        const one = (selector: string) => box(document.querySelector(selector)!)
         return {
-          start: box('main a[href="/new"]'),
-          example: box('main a[href^="/new?example="]'),
-          sw: box('main [role="switch"]'),
+          start: one('main a[href="/new"]'),
+          // By its words, not by where it points: the gallery's cards link to worked examples too.
+          example: box([...document.querySelectorAll('main a')].find((a) => a.textContent === exampleLink)!),
+          sw: one('main [role="switch"]'),
         }
-      })
+      }, copy.nav.example)
       expect(Math.abs(sw.y - start.y)).toBeLessThan(2)
       expect(sw.x).toBeGreaterThanOrEqual(start.x + start.width)
       // Whatever wraps below it is the example link, as before the switch was there.
