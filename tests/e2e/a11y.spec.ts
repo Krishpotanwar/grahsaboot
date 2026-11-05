@@ -160,3 +160,110 @@ for (const [name, size] of [
     expect(await offenders(page), 'player').toEqual([])
   })
 }
+
+// WCAG 2.2 SC 2.4.11 (Focus Not Obscured), which axe does not test: a key that moves focus must land where it can be seen. The map is the
+// last thing in the Tab order and is fixed behind the page, so on the home page its controls were reached with the page scrolled to its end,
+// under the gallery and the footer: every stop of the map was hidden.
+const hasWebgl2 = (page: Page) => page.evaluate(() => !!document.createElement('canvas').getContext('webgl2'))
+
+interface Stop {
+  name: string
+  where: 'map' | 'gallery' | 'footer' | 'page'
+  onScreen: boolean
+  /** What is over the middle of the focused element, or null when nothing is. */
+  coveredBy: string | null
+}
+
+/** Every stop of the Tab order of the page as it stands, from the first Tab until the first stop comes round again. */
+async function tabStops(page: Page, max = 90): Promise<Stop[]> {
+  const stops: Stop[] = []
+  for (let i = 0; i < max; i++) {
+    await page.keyboard.press(tabKey(page))
+    const stop = await page.evaluate((): Stop | 'left' | 'round' => {
+      const w = window as unknown as { __firstStop?: Element }
+      const el = document.activeElement
+      if (!el || el === document.body || el === document.documentElement) return 'left'
+      if (!w.__firstStop) w.__firstStop = el
+      else if (el === w.__firstStop) return 'round'
+      const r = el.getBoundingClientRect()
+      const x = Math.min(Math.max(r.x + r.width / 2, 0), innerWidth - 1)
+      const y = Math.min(Math.max(r.y + r.height / 2, 0), innerHeight - 1)
+      const top = document.elementFromPoint(x, y)
+      const map = el.closest('.maplibregl-map')
+      const where = map ? 'map' : el.closest('article') ? 'gallery' : el.closest('footer') ? 'footer' : 'page'
+      // Something of the same map (a satellite marker over the canvas, a control) is no cover; the control itself and its icon are not either.
+      const covered = !!top && top !== el && !el.contains(top) && !(map && map.contains(top))
+      return {
+        name: (el.getAttribute('aria-label') || el.textContent || el.tagName).trim().slice(0, 40),
+        where,
+        onScreen:
+          r.width > 0 &&
+          r.height > 0 &&
+          r.bottom > 0 &&
+          r.top < innerHeight &&
+          r.right > 0 &&
+          r.left < innerWidth,
+        coveredBy: covered
+          ? `${top.tagName.toLowerCase()}${top.closest('article') ? ' in a gallery card' : top.closest('footer') ? ' in the footer' : ''}`
+          : null,
+      }
+    })
+    if (stop === 'left' || stop === 'round') break
+    stops.push(stop)
+  }
+  return stops
+}
+
+for (const [name, size] of [
+  ['desktop', { width: 1440, height: 900 }],
+  ['phone', { width: 390, height: 844 }],
+] as const) {
+  test(`no keyboard stop of the home page is hidden, the map's included (${name})`, async ({
+    page,
+    isMobile,
+  }) => {
+    test.skip(isMobile && name === 'desktop', 'a 1440 px wide emulated phone would need a ~9 MP canvas')
+    test.slow() // a map drawn in software, beside other workers
+    await page.emulateMedia({ reducedMotion: 'reduce' })
+    await page.setViewportSize(size)
+    await page.goto('/?tier=2')
+    test.skip(!(await hasWebgl2(page)), 'no WebGL2 in this engine')
+    await expect(page.locator('.maplibregl-ctrl-zoom-in')).toBeVisible()
+    await expect(
+      page.getByRole('region', { name: copy.sats.title }).getByRole('rowheader').first(),
+    ).toBeVisible()
+    const stops = await tabStops(page)
+    // Not a vacuous walk: the controls of the page, the gallery's links, the footer's and the map's own stops are all in it.
+    for (const [where, least] of [
+      ['page', 6],
+      ['gallery', 14],
+      ['footer', 2],
+      ['map', 4],
+    ] as const)
+      expect(stops.filter((s) => s.where === where).length, `stops in the ${where}`).toBeGreaterThanOrEqual(
+        least,
+      )
+    const hidden = stops.filter((s) => !s.onScreen || s.coveredBy)
+    expect(hidden, `stops that cannot be seen: ${JSON.stringify(hidden)}`).toEqual([])
+  })
+}
+
+// Only a key brings the page back to the map: a click on one of its controls, with the page scrolled a little, leaves the page where it is.
+test('a click on the map keeps the page where it is', async ({ page, browserName, isMobile }) => {
+  test.slow() // a map drawn in software, beside other workers
+  // The phone project draws a 1440 px wide map at 2.6 times the pixels (the other 1440 px tests skip it): it gets the phone's own width.
+  await page.setViewportSize(isMobile ? { width: 390, height: 844 } : { width: 1440, height: 900 })
+  await page.goto('/?tier=2')
+  test.skip(!(await hasWebgl2(page)), 'no WebGL2 in this engine')
+  const zoomIn = page.locator('.maplibregl-ctrl-zoom-in')
+  await expect(zoomIn).toBeVisible()
+  await expect(
+    page.getByRole('region', { name: copy.sats.title }).getByRole('rowheader').first(),
+  ).toBeVisible()
+  await page.evaluate(() => window.scrollTo(0, 40))
+  await expect.poll(() => page.evaluate(() => window.scrollY)).toBe(40)
+  await zoomIn.click()
+  // Chromium gives a clicked button focus (the focus event the page could have answered); macOS Firefox and Safari do not.
+  if (browserName === 'chromium') await expect(zoomIn).toBeFocused()
+  expect(await page.evaluate(() => window.scrollY)).toBe(40)
+})
