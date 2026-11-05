@@ -55,7 +55,7 @@ export const copy = {
     /** The caption of the daily picture on the globe: the day it asked NASA for (never "today"), and what that picture is and is not. `date` is YYYY-MM-DD. */
     earthOn: (date: string) => ({
       title: `Earth on ${fmtDate(date)}`,
-      note: 'From the VIIRS instrument on NOAA-21, served by NASA GIBS. Areas with no picture that day show black or a fixed Blue Marble picture. For looking.',
+      note: 'From the VIIRS instrument on NOAA-21, served by NASA GIBS. Where NASA has no picture that day, the globe shows a fixed Blue Marble picture instead. For looking.',
     }),
   },
   search: {

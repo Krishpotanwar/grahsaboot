@@ -58,7 +58,7 @@ describe('copy', () => {
   it('captions the daily globe with the date it asked for, and says what that picture is and is not', () => {
     expect(copy.globe.earthOn('2026-11-02')).toEqual({
       title: 'Earth on 2 Nov 2026',
-      note: 'From the VIIRS instrument on NOAA-21, served by NASA GIBS. Areas with no picture that day show black or a fixed Blue Marble picture. For looking.',
+      note: 'From the VIIRS instrument on NOAA-21, served by NASA GIBS. Where NASA has no picture that day, the globe shows a fixed Blue Marble picture instead. For looking.',
     })
     expect(copy.globe.earthOn('2025-12-31').title).toBe('Earth on 31 Dec 2025')
   })
