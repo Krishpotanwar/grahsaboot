@@ -19,10 +19,11 @@ Nothing else is needed: the Worker has no secrets and no variables today (`wrang
    content security policy guards, then the build with accounts and its guards) and then `wrangler deploy`. Never deploy
    straight after `npm run e2e` without it: the e2e builds into `dist-e2e/` and `dist-accounts-e2e/`, but only `check` rebuilds
    `dist/`.
-   Before the first deploy of this version (it adds the Custom Domain, the 301 from the old address and the gallery), the zone
-   `grahsaboot.in` shows Active in Cloudflare. Right after `npm run deploy`, open https://grahsaboot.in/ before anything else: it
-   must answer 200 with the page and a valid certificate. If it does not, roll back at once. The 301 carries no cache lifetime, so
-   a browser that was moved keeps the move, and a rollback does not undo that.
+   Before the first deploy of this version (it adds the Custom Domain, the 301 from the old address, the move from plain http and
+   the gallery), the zone `grahsaboot.in` shows Active in Cloudflare. Right after `npm run deploy`, look first with
+   `curl -sI https://grahsaboot.in/`, before any browser (a browser keeps a 301 it has seen): it must answer 200 with no `location`
+   line. Then open https://grahsaboot.in/ in a browser: it must show the page with a valid certificate. If either fails, roll back
+   at once. The 301 carries no cache lifetime, so a browser that was moved keeps the move, and a rollback does not undo that.
 3. Smoke the live site (below). On a failure, roll back at once.
 
 `npm run deploy` always ships the build WITHOUT accounts. Switching accounts on is a different, owner-only procedure
@@ -37,7 +38,8 @@ Nothing else is needed: the Worker has no secrets and no variables today (`wrang
   `/assets/` (one the page's HTML names) is still answered 200 there, not moved. `curl -sI https://grahsaboot.in/ | grep -i content-security-policy`
   prints the policy: the headers survive the Worker running first. That was seen under local `wrangler dev` and is not yet
   checked in production: look at the first deploy.
-- `curl -sI http://grahsaboot.in/explore` answers 301 with `location: https://grahsaboot.in/explore`.
+- `curl -sI http://grahsaboot.in/explore` answers 301 with `location: https://grahsaboot.in/explore`. Not yet seen in production:
+  if https://grahsaboot.in/ ever answers 301, roll back at once.
 - The fingerprinted files are kept for a year: `curl -sI` one gallery picture (a `file` of `src/data/gallery-frames.ts`, under
   `/gallery/`) and one hashed file under `/assets/` (one the page's HTML names) each print `cache-control: public, max-age=31536000,
   immutable`, once, while `curl -sI https://grahsaboot.in/` still prints `max-age=0, must-revalidate`. On the old address a gallery
@@ -101,12 +103,12 @@ it until a hard reload (Ctrl or Cmd + Shift + R), so tell anyone who sees a blan
 A request for the old address (`grahsaboot.grahsaboot.workers.dev`) is answered first, whatever its path, with a 301 to the same
 path and query on `config.siteOrigin`, `/api/tle` included. A plain-http request for the own domain is answered next with a 301 to
 the same path and query on https: the app needs a secure page (`crypto.randomUUID`, `crypto.subtle`), and this keeps that true
-whatever Cloudflare's "Always Use HTTPS" setting is; the fingerprinted files under `/assets/` and `/gallery/` never reach the
-Worker (`run_worker_first` in `wrangler.jsonc`), so they are not moved, and a page on https asks for them over https.
+whatever Cloudflare's "Always Use HTTPS" setting is.
 `wrangler.jsonc` runs the Worker first for every path except the fingerprinted files, the hashed `/assets/*` and the gallery's
 pictures `/gallery/*` (`run_worker_first: ["/*", "!/assets/*", "!/gallery/*"]`), so the old address can be moved; those stay off
 the Worker because each Worker request counts toward the free plan's daily limit, and a page still open from the old address may
-ask for the assets. `/api/tle` answers from the edge cache. Past 0.8 s of waiting for CelesTrak (from some regions its origin
+ask for the assets. For the same reason the http move does not touch them: a page on https asks for them over https.
+`/api/tle` answers from the edge cache. Past 0.8 s of waiting for CelesTrak (from some regions its origin
 never answers), it answers from the bundled snapshot with `x-gs-stale: 1` and lets the refresh finish in the background for the
 next visitor, so nobody waits on a spinner. Everything else goes to the static assets. Its JSON answers carry
 `X-Content-Type-Options: nosniff`.
