@@ -88,6 +88,39 @@ export function makeScl(fn: (x: number, y: number) => number): Uint8Array {
   })
 }
 
+/**
+ * A square AlphaEarth-like file: signed bytes, `bands` planes (PlanarConfiguration 2), two levels (the second takes every other
+ * pixel of the first), 4-pixel tiles. Band `k` of the pixel in column `x`, row `y` is `fn(x, y, k)`, a value from -128 to 127.
+ */
+export function makeAef(
+  side: number,
+  bands: number,
+  fn: (x: number, y: number, k: number) => number,
+): Uint8Array {
+  const level = (width: number, step: number) => {
+    const data = new Int8Array(width * width * bands)
+    for (let y = 0; y < width; y++)
+      for (let x = 0; x < width; x++)
+        for (let k = 0; k < bands; k++) data[(y * width + x) * bands + k] = fn(x * step, y * step, k)
+    return {
+      width,
+      height: width,
+      samples: bands,
+      signed: true,
+      planar: true,
+      tile: 4,
+      data: new Uint8Array(data.buffer),
+    }
+  }
+  return writeTiledTiff([level(side, 1), level(side / 2, 2)], {
+    epsg: FIXTURE_EPSG,
+    originX: 300000,
+    originY: 2341000,
+    resX: 10,
+    resY: 10,
+  })
+}
+
 export const itemId = (date: string) => `S2B_44QKJ_${date.replaceAll('-', '')}_0_L2A`
 
 export function fixtureItem(base: string, d: FixtureDate) {

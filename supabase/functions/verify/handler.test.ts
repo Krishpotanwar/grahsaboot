@@ -598,6 +598,9 @@ Deno.test('502 when the STAC item fetch or the window read fails', async () => {
       read: async () => {
         throw new Error('range failed')
       },
+      readInt8: async () => {
+        throw new Error('range failed')
+      },
     }),
   })
   assertEquals(await handleVerify(noRead, b), { status: 502, body: { error: 'UPSTREAM' } })

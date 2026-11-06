@@ -262,28 +262,31 @@ function dilate(src: Uint8Array, w: number, h: number, b: number): Uint8Array {
 
 /**
  * The patches of `flags` once opened by a block of `b` x `b` (only blocks that lie wholly inside it stay, so nothing narrower
- * than a block does): the 8-connected pieces of at least `minArea` pixels, how many and their pixels in all. `flags` is not changed.
+ * than a block does): the 8-connected pieces of at least `minArea` pixels, how many, their pixels in all, and those pixels
+ * marked in `mask` (one byte a pixel). `flags` is not changed. The patch test of change-v1 and of aef-change-v1 (src/evidence/embed.ts).
  */
-function countPatches(
+export function keptPatches(
   flags: Uint8Array,
   w: number,
   h: number,
   b: number,
   minArea: number,
-): { patches: number; pixels: number } {
-  const mask = dilate(erode(flags, w, h, b), w, h, b) // ours: it is cleared as the patches are walked
-  const stack = new Int32Array(mask.length) // a pixel is pushed once, when it is cleared
+): { mask: Uint8Array; patches: number; pixels: number } {
+  const open = dilate(erode(flags, w, h, b), w, h, b) // ours: it is cleared as the patches are walked
+  const mask = new Uint8Array(open.length)
+  const stack = new Int32Array(open.length) // a pixel is pushed once, when it is cleared
+  const members = new Int32Array(open.length) // the pixels of the patch being walked
   let patches = 0
   let pixels = 0
-  for (let start = 0; start < mask.length; start++) {
-    if (!mask[start]) continue
-    mask[start] = 0
+  for (let start = 0; start < open.length; start++) {
+    if (!open[start]) continue
+    open[start] = 0
     stack[0] = start
     let top = 1
     let size = 0
     while (top > 0) {
       const p = stack[--top]!
-      size++
+      members[size++] = p
       const x = p % w
       const y = (p - x) / w
       const x1 = Math.min(w - 1, x + 1)
@@ -291,16 +294,29 @@ function countPatches(
       for (let ny = Math.max(0, y - 1); ny <= y1; ny++)
         for (let nx = Math.max(0, x - 1); nx <= x1; nx++) {
           const q = ny * w + nx
-          if (!mask[q]) continue
-          mask[q] = 0
+          if (!open[q]) continue
+          open[q] = 0
           stack[top++] = q
         }
     }
     if (size >= minArea) {
       patches++
       pixels += size
+      for (let k = 0; k < size; k++) mask[members[k]!] = 1
     }
   }
+  return { mask, patches, pixels }
+}
+
+/** `keptPatches` without the mask: how many patches count and their pixels in all. */
+function countPatches(
+  flags: Uint8Array,
+  w: number,
+  h: number,
+  b: number,
+  minArea: number,
+): { patches: number; pixels: number } {
+  const { patches, pixels } = keptPatches(flags, w, h, b, minArea)
   return { patches, pixels }
 }
 

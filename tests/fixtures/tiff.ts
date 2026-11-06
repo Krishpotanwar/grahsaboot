@@ -1,9 +1,14 @@
 export interface TiffLevel {
   width: number
   height: number
-  samples: 1 | 3
+  samples: number
+  /** Pixels one after another, `samples` bytes each. */
   data: Uint8Array
   tile: number
+  /** SampleFormat 2: the bytes are signed (AlphaEarth). */
+  signed?: boolean
+  /** PlanarConfiguration 2: each sample has its own tiles, one plane after the other (AlphaEarth's 64 bands). */
+  planar?: boolean
 }
 export interface GeoInfo {
   epsg: number
@@ -28,22 +33,26 @@ export function writeTiledTiff(levels: TiffLevel[], geo: GeoInfo): Uint8Array {
   levels.forEach((L, li) => {
     const tilesX = Math.ceil(L.width / L.tile)
     const tilesY = Math.ceil(L.height / L.tile)
-    const tileBytes = L.tile * L.tile * L.samples
+    const planes = L.planar ? L.samples : 1
+    const perPixel = L.planar ? 1 : L.samples // samples stored in one tile pixel
+    const tileBytes = L.tile * L.tile * perPixel
     const offsets: number[] = []
     const counts: number[] = []
-    for (let ty = 0; ty < tilesY; ty++) {
-      for (let tx = 0; tx < tilesX; tx++) {
-        const t = new Uint8Array(tileBytes)
-        for (let y = 0; y < L.tile && ty * L.tile + y < L.height; y++) {
-          for (let x = 0; x < L.tile && tx * L.tile + x < L.width; x++) {
-            const src = ((ty * L.tile + y) * L.width + tx * L.tile + x) * L.samples
-            t.set(L.data.subarray(src, src + L.samples), (y * L.tile + x) * L.samples)
+    for (let plane = 0; plane < planes; plane++) {
+      for (let ty = 0; ty < tilesY; ty++) {
+        for (let tx = 0; tx < tilesX; tx++) {
+          const t = new Uint8Array(tileBytes)
+          for (let y = 0; y < L.tile && ty * L.tile + y < L.height; y++) {
+            for (let x = 0; x < L.tile && tx * L.tile + x < L.width; x++) {
+              const src = ((ty * L.tile + y) * L.width + tx * L.tile + x) * L.samples + (L.planar ? plane : 0)
+              t.set(L.data.subarray(src, src + perPixel), (y * L.tile + x) * perPixel)
+            }
           }
+          offsets.push(offset)
+          counts.push(tileBytes)
+          chunks.push(t)
+          offset += tileBytes
         }
-        offsets.push(offset)
-        counts.push(tileBytes)
-        chunks.push(t)
-        offset += tileBytes
       }
     }
     const entries: Entry[] = [
@@ -54,12 +63,12 @@ export function writeTiledTiff(levels: TiffLevel[], geo: GeoInfo): Uint8Array {
       [259, 3, [1]],
       [262, 3, [L.samples === 3 ? 2 : 1]],
       [277, 3, [L.samples]],
-      [284, 3, [1]],
+      [284, 3, [L.planar ? 2 : 1]],
       [322, 4, [L.tile]],
       [323, 4, [L.tile]],
       [324, 4, offsets],
       [325, 4, counts],
-      [339, 3, Array(L.samples).fill(1)],
+      [339, 3, Array(L.samples).fill(L.signed ? 2 : 1)],
     ]
     if (li === 0) {
       entries.push([33550, 12, [geo.resX, geo.resY, 0]])

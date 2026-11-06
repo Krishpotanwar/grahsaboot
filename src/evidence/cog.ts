@@ -20,20 +20,32 @@ const READ: RemoteSourceOptions & BlockedSourceOptions = {
 export interface Cog {
   sizes: Array<{ width: number; height: number }>
   read(level: number, win: Window, samples: number[], signal?: AbortSignal): Promise<Uint8Array>
+  /** `read` for a file of signed bytes (AlphaEarth); throws NOT_INT8 on any other, as `read` throws NOT_UINT8 on a signed one. */
+  readInt8(level: number, win: Window, samples: number[], signal?: AbortSignal): Promise<Int8Array>
 }
 
 async function wrap(tiff: GeoTIFF): Promise<Cog> {
   const n = await tiff.getImageCount()
   const images = await Promise.all(Array.from({ length: n }, (_, i) => tiff.getImage(i)))
+  // One body for both reads: each then checks the array type the file's sample format gave.
+  const raster = async (level: number, win: Window, samples: number[], signal?: AbortSignal) => {
+    const im = images[level]
+    if (!im) throw new Error(`NO_LEVEL:${level}`)
+    signal?.throwIfAborted()
+    const data = await im.readRasters({ window: win, samples, interleave: true, signal })
+    signal?.throwIfAborted()
+    return data
+  }
   return {
     sizes: images.map((im) => ({ width: im.getWidth(), height: im.getHeight() })),
     async read(level, win, samples, signal) {
-      const im = images[level]
-      if (!im) throw new Error(`NO_LEVEL:${level}`)
-      signal?.throwIfAborted()
-      const data = await im.readRasters({ window: win, samples, interleave: true, signal })
-      signal?.throwIfAborted()
+      const data = await raster(level, win, samples, signal)
       if (!(data instanceof Uint8Array)) throw new Error('NOT_UINT8')
+      return data
+    },
+    async readInt8(level, win, samples, signal) {
+      const data = await raster(level, win, samples, signal)
+      if (!(data instanceof Int8Array)) throw new Error('NOT_INT8')
       return data
     },
   }

@@ -119,7 +119,7 @@ describe('runFrame', () => {
       openCog: async (href) => {
         const cog = await openCogBuffer(toArrayBuffer(files.get(href)!))
         return {
-          sizes: cog.sizes,
+          ...cog,
           read: (...a: Parameters<Cog['read']>) => {
             reads()
             return cog.read(...a)
@@ -145,7 +145,7 @@ describe('runFrame', () => {
       openCog: async (href) => {
         const cog = await openCogBuffer(toArrayBuffer(files.get(href.split('?')[0]!)!))
         return {
-          sizes: cog.sizes,
+          ...cog,
           read: (...a: Parameters<Cog['read']>) => {
             reads()
             return cog.read(...a)
@@ -221,7 +221,7 @@ describe('a read that fails', () => {
         const cog = await openCogBuffer(toArrayBuffer(files.get(href)!))
         const first = calls.filter((h) => h === href).length === 1
         return broken.includes(href) && first
-          ? { sizes: cog.sizes, read: () => Promise.reject(new Error('Request failed')) }
+          ? { ...cog, read: () => Promise.reject(new Error('Request failed')) }
           : cog
       },
     }
@@ -246,7 +246,7 @@ describe('a read that fails', () => {
         calls.push(href)
         const cog = await openCogBuffer(toArrayBuffer(files.get(href)!))
         return {
-          sizes: cog.sizes,
+          ...cog,
           read: (...a: Parameters<Cog['read']>) => {
             if (aborted) return cog.read(...a)
             aborted = true
@@ -290,7 +290,7 @@ describe('a read that fails', () => {
                   reject(e)
                 }),
               )
-        return { sizes: cog.sizes, read }
+        return { ...cog, read }
       },
     }
     const one = frame(d, '2025-12-20')

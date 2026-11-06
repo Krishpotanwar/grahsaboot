@@ -4,7 +4,14 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { levelInfoFor, openCogBuffer, openCogUrl } from './cog.ts'
 import { sha256Hex } from './frame.ts'
 import type { Window } from './types.ts'
-import { TCI_SHAPE, TCI_TRANSFORM, makeTci, tciPixel, toArrayBuffer } from '../../tests/fixtures/scene.ts'
+import {
+  TCI_SHAPE,
+  TCI_TRANSFORM,
+  makeAef,
+  makeTci,
+  tciPixel,
+  toArrayBuffer,
+} from '../../tests/fixtures/scene.ts'
 import { startFixtureServer } from '../../tests/fixtures/server.ts'
 import { writeTiledTiff } from '../../tests/fixtures/tiff.ts'
 
@@ -42,6 +49,21 @@ async function serveRanges(file: Uint8Array) {
     ranges,
     close: () => new Promise<void>((ok) => server.close(() => ok())),
   }
+}
+
+/** The AlphaEarth-like file's values: signed, nearly every one different, and -128 (no data) at the corner. */
+const aef = (x: number, y: number, k: number) =>
+  x + y + k === 0 ? -128 : ((x * 31 + y * 17 + k * 53) % 255) - 127
+
+/** The values of a read: geotiff hangs `width` and `height` on the arrays it returns, which `toEqual` would compare too. */
+const values = (a: Int8Array) => Array.from(a)
+
+/** What `aef` gives over the window `win` of a level whose pixels are `step` pixels of level 0 apart, for the bands, pixel after pixel. */
+function aefValues(win: Window, bands: number[], step = 1): number[] {
+  const out: number[] = []
+  for (let y = win[1]; y < win[3]; y++)
+    for (let x = win[0]; x < win[2]; x++) for (const k of bands) out.push(aef(x * step, y * step, k))
+  return out
 }
 
 describe('cog', () => {
@@ -121,5 +143,47 @@ describe('cog', () => {
     } finally {
       await srv.close()
     }
+  })
+})
+
+describe('cog readInt8 (AlphaEarth: signed bytes, one plane a band)', () => {
+  const FILE = makeAef(8, 4, aef)
+
+  it('reads a window of chosen bands as the signed bytes they are, pixel after pixel', async () => {
+    const cog = await openCogBuffer(toArrayBuffer(FILE))
+    const win: Window = [1, 2, 6, 7] // crosses the 4-pixel tiles both ways
+    const got = await cog.readInt8(0, win, [0, 2])
+    expect(got).toBeInstanceOf(Int8Array)
+    expect(values(got)).toEqual(aefValues(win, [0, 2]))
+    expect(values(await cog.readInt8(0, [0, 0, 1, 1], [0]))).toEqual([-128]) // the no-data byte keeps its sign
+  })
+  it('reads a smaller level', async () => {
+    const cog = await openCogBuffer(toArrayBuffer(FILE))
+    expect(values(await cog.readInt8(1, [0, 0, 4, 4], [3]))).toEqual(aefValues([0, 0, 4, 4], [3], 2))
+  })
+  it('reads the same values over HTTP range requests', async () => {
+    const srv = await serveRanges(FILE)
+    try {
+      const remote = await openCogUrl(srv.url)
+      const win: Window = [2, 3, 8, 8]
+      expect(values(await remote.readInt8(0, win, [0, 1, 2, 3]))).toEqual(aefValues(win, [0, 1, 2, 3]))
+    } finally {
+      await srv.close()
+    }
+  })
+  it('throws NOT_INT8 on an unsigned file, and read throws NOT_UINT8 on a signed one', async () => {
+    const tci = await openCogBuffer(toArrayBuffer(makeTci(false)))
+    await expect(tci.readInt8(0, [0, 0, 4, 4], [0, 1, 2])).rejects.toThrow('NOT_INT8')
+    const cog = await openCogBuffer(toArrayBuffer(FILE))
+    await expect(cog.read(0, [0, 0, 4, 4], [0])).rejects.toThrow('NOT_UINT8')
+  })
+  it('stops for a level that is not there and for a cancelled read, as read does', async () => {
+    const cog = await openCogBuffer(toArrayBuffer(FILE))
+    await expect(cog.readInt8(2, [0, 0, 1, 1], [0])).rejects.toThrow('NO_LEVEL:2')
+    const stop = new AbortController()
+    stop.abort()
+    await expect(cog.readInt8(0, [0, 0, 1, 1], [0], stop.signal)).rejects.toMatchObject({
+      name: 'AbortError',
+    })
   })
 })

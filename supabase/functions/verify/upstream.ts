@@ -98,6 +98,8 @@ export function upstream(f: typeof fetch = fetch) {
         if (!(data instanceof Uint8Array)) throw new Error('NOT_UINT8')
         return data
       },
+      // `verify` reads Sentinel-2 files only; `Cog` also asks for the signed read that AlphaEarth files need (src/evidence/cog.ts).
+      readInt8: () => Promise.reject(new Error('NOT_SUPPORTED')),
     }
   }
 
