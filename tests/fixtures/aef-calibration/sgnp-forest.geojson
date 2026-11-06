@@ -1,0 +1,14 @@
+{
+  "type": "FeatureCollection",
+  "case": "sgnp-forest",
+  "expect": "quiet",
+  "years": [2018, 2025],
+  "pictures": [
+    "2018-02-27",
+    "2025-03-07"
+  ],
+  "status": "fixed",
+  "fixedAt": "2026-11-06T04:57:11.000Z",
+  "source": "draft: the report's change rule finds nothing on the two pictures, and nothing was added by eye; checked and fixed by a second agent, not the owner (owner away, 6 Nov 2026)",
+  "features": []
+}
