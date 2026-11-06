@@ -1,0 +1,20 @@
+{
+  "type": "FeatureCollection",
+  "case": "farmland-moga-2018-2025",
+  "name": "Farmland near Moga, Punjab (2018 to 2025)",
+  "square": {
+    "lon": 75.15075,
+    "lat": 30.87046,
+    "sideM": 2000
+  },
+  "expect": "quiet",
+  "years": [2018, 2025],
+  "pictures": [
+    "2018-02-07",
+    "2025-02-05"
+  ],
+  "status": "fixed",
+  "fixedAt": "2026-11-06T06:20:17.000Z",
+  "source": "draft: the report's change rule finds nothing on the two pictures, and nothing was added by eye; checked and fixed by a second agent, not the owner (owner handed the check over, 6 Nov 2026)",
+  "features": []
+}
