@@ -1,13 +1,14 @@
 /**
  * Vite config for the page that fixes the drafted changed areas (dev/outlines.html), and for nothing else: `npm run outlines`, then
  * open http://localhost:5173/ (it goes to /dev/outlines.html). Its middleware is the only writer of `status: "fixed"`; the work is
- * in dev/outlinesFile.ts. The folder is tests/fixtures/aef-calibration, or the one OUTLINES_DIR names (a temporary copy for a check).
+ * in dev/outlinesFile.ts, which also serves the pictures of places outside the gallery from <folder>/pictures/. The folder is
+ * tests/fixtures/aef-calibration, or the one OUTLINES_DIR names (a temporary copy for a check).
  * Never part of the product build: vite.config.ts and src/ do not know it, and `vite build` never reaches dev/.
  */
 import type { IncomingMessage } from 'node:http'
 import { resolve } from 'node:path'
 import { defineConfig, type Plugin } from 'vite'
-import { DEFAULT_DIR, handle, MAX_BODY } from './outlinesFile.ts'
+import { DEFAULT_DIR, handle, MAX_BODY, type ApiResponse } from './outlinesFile.ts'
 
 const dir = resolve(process.env.OUTLINES_DIR ?? DEFAULT_DIR)
 
@@ -38,11 +39,14 @@ const outlinesApi = (): Plugin => ({
         return
       }
       if (!url.startsWith('/api/outlines')) return next()
-      let status = 500
-      let body = JSON.stringify({ error: 'The server could not do that.' })
+      let out: ApiResponse = {
+        status: 500,
+        type: 'application/json; charset=utf-8',
+        body: JSON.stringify({ error: 'The server could not do that.' }),
+      }
       try {
         const method = req.method ?? 'GET'
-        const out = await handle(
+        out = await handle(
           {
             method,
             url,
@@ -52,15 +56,14 @@ const outlinesApi = (): Plugin => ({
           },
           dir,
         )
-        ;({ status, body } = out)
       } catch (e) {
         server.config.logger.error(`outlines: ${e instanceof Error ? e.message : String(e)}`)
       }
-      if (status >= 500) server.config.logger.error(`outlines: ${status} ${body}`)
-      res.statusCode = status
-      res.setHeader('content-type', 'application/json; charset=utf-8')
+      if (out.status >= 500) server.config.logger.error(`outlines: ${out.status} ${out.body}`)
+      res.statusCode = out.status
+      res.setHeader('content-type', out.type)
       res.setHeader('cache-control', 'no-store')
-      res.end(body)
+      res.end(out.body)
     })
   },
 })

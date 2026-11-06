@@ -1,24 +1,28 @@
 /**
  * The server side of the page that fixes the drafted changed areas (dev/outlines.html, run with `npm run outlines`): list, read and
  * save the truth files of tests/fixtures/aef-calibration/. Plain functions, called by the dev server's middleware
- * (dev/outlines.config.ts) and by tests/unit/outlines-file.test.ts. It reads truth files and gallery pictures only, never AlphaEarth data.
- * Never part of the product build: nothing in src/ imports it.
+ * (dev/outlines.config.ts) and by tests/unit/outlines-file.test.ts. A place is a gallery case (its name, square and pictures come
+ * from the gallery) or any other place, whose truth file carries its `name` and `square` (the centre and side that squareAround takes)
+ * and whose pictures are files under <folder>/pictures/<id>/<date>.webp. It reads truth files, gallery pictures and those picture
+ * files only, never AlphaEarth data. Never part of the product build: nothing in src/ imports it.
  */
 import { randomBytes } from 'node:crypto'
-import { readdir, readFile, rename, rm, writeFile } from 'node:fs/promises'
+import { readdir, readFile, rename, rm, stat, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { EXAMPLES } from '../src/data/examples.ts'
 import { GALLERY } from '../src/data/gallery.ts'
 import { makeDisplayGrid } from '../src/evidence/display.ts'
 import type { LonLat } from '../src/evidence/types.ts'
 import { fromMercator, toMercator } from '../src/evidence/utm.ts'
-import { summarizeAoi, type Bbox } from '../src/geo/aoi.ts'
+import { summarizeAoi, type AoiInput, type Bbox } from '../src/geo/aoi.ts'
+import { squareAround } from '../src/geo/square.ts'
 
 export const DEFAULT_DIR = 'tests/fixtures/aef-calibration'
 /** A save body of more bytes than this is refused (413). */
 export const MAX_BODY = 1024 * 1024
 
 const ID = /^[a-z0-9-]+$/
+const DATE = /^\d{4}-\d\d-\d\d$/
 const HOW = new Set(['change rule', 'added by eye', 'owner'])
 const NOTE = 'fixed by the owner'
 /** Metres per degree of latitude, as squareAround (src/geo/square.ts) uses it. */
@@ -46,9 +50,18 @@ export interface CaseInfo {
   /** The picture's corners, top left and then clockwise, in longitude and latitude. */
   corners: Corners
 }
+/** The centre and side, in metres, that `squareAround` (src/geo/square.ts) takes: the square a place's pictures were cut to. */
+export interface Square {
+  lon: number
+  lat: number
+  sideM: number
+}
 export interface TruthFile {
   type: 'FeatureCollection'
   case: string
+  /** A place outside the gallery must carry these two; a gallery case takes them from the gallery. */
+  name?: string
+  square?: Square
   expect: string
   years: [number, number]
   pictures: [string, string]
@@ -89,17 +102,27 @@ export function pictureCorners(bbox: Bbox): Corners {
   ]
 }
 
-function squareOf(id: string): Bbox {
-  const sum = summarizeAoi(EXAMPLES[id]!.aoi)
-  if (!sum.ok) throw new OutlinesError(500, `${id}: its square in src/data/examples.ts is not valid.`)
+/** A gallery case (src/data/gallery.ts). `hasOwn`: a name like "constructor" is a place of its own, never a gallery case. */
+const isGallery = (id: string) => Object.hasOwn(GALLERY, id) && Object.hasOwn(EXAMPLES, id)
+
+/** The place's square as a box: a gallery case's from its example, any other place's from the `square` in its file, the same way. */
+function squareOf(id: string, file: TruthFile): Bbox {
+  const q = file.square
+  const aoi: AoiInput = isGallery(id)
+    ? EXAMPLES[id]!.aoi
+    : { kind: 'site', geometry: { type: 'Polygon', coordinates: [squareAround(q!.lon, q!.lat, q!.sideM)] } }
+  const sum = summarizeAoi(aoi)
+  if (!sum.ok)
+    throw new OutlinesError(
+      500,
+      `${id}: its square is not a valid square (${isGallery(id) ? 'src/data/examples.ts' : `${id}.geojson`}).`,
+    )
   return sum.summary.bbox
 }
 
-/** The id is a plain name (400) of a gallery case (404). */
+/** The id is a plain name (400). Whether there is such a place is for its file to say (404). */
 function checkId(id: string): void {
   if (!ID.test(id)) bad('That is not the name of a place.')
-  if (!Object.hasOwn(GALLERY, id) || !Object.hasOwn(EXAMPLES, id))
-    throw new OutlinesError(404, 'There is no such place.')
 }
 
 /** The file's text, as it is on disk. */
@@ -134,10 +157,72 @@ function parseTruth(text: string, id: string): TruthFile {
       500,
       `${id}.geojson is not a truth file: it needs type, case (${id}), expect, years, pictures and features.`,
     )
+  const finite = (v: unknown) => typeof v === 'number' && Number.isFinite(v)
+  const q = file.square
+  if (
+    !isGallery(id) &&
+    (typeof file.name !== 'string' ||
+      file.name.trim() === '' ||
+      !finite(q?.lon) ||
+      !finite(q?.lat) ||
+      !finite(q?.sideM))
+  )
+    throw new OutlinesError(
+      500,
+      `${id}.geojson is not a gallery case, so it needs a name and a square ({ lon, lat, sideM }).`,
+    )
   return file as TruthFile
 }
 
-/** Every gallery case that has a truth file in `dir`, in the gallery's order. A folder that is not there yet holds none. */
+const pictureFile = (dir: string, id: string, date: string) => join(dir, 'pictures', id, `${date}.webp`)
+
+/** One place as the page lists it. A picture of a place outside the gallery must be a file in the pictures folder. */
+async function describeCase(dir: string, id: string): Promise<CaseInfo> {
+  const file = parseTruth(await readCase(dir, id), id)
+  const pictures: CaseInfo['pictures'] = []
+  for (const date of file.pictures) {
+    if (isGallery(id)) {
+      const frame = GALLERY[id]!.frames.find((f) => f.date === date)
+      if (!frame)
+        throw new OutlinesError(
+          500,
+          `${id}.geojson names a picture of ${date}, and the gallery has none of that day.`,
+        )
+      pictures.push({ date, url: `/gallery/${frame.file}` })
+      continue
+    }
+    if (!DATE.test(date))
+      throw new OutlinesError(
+        500,
+        `${id}.geojson names a picture "${date}", which is not a date like 2019-03-06.`,
+      )
+    if (
+      !(await stat(pictureFile(dir, id, date)).then(
+        (s) => s.isFile(),
+        () => false,
+      ))
+    )
+      throw new OutlinesError(
+        500,
+        `${id}.geojson names a picture of ${date}, and pictures/${id}/${date}.webp is not there.`,
+      )
+    pictures.push({ date, url: `/api/outlines/${id}/pictures/${date}.webp` })
+  }
+  return {
+    id,
+    name: isGallery(id) ? EXAMPLES[id]!.name : file.name!,
+    expect: file.expect,
+    years: file.years,
+    status: file.status === 'fixed' ? 'fixed' : 'draft',
+    pictures,
+    corners: pictureCorners(squareOf(id, file)),
+  }
+}
+
+/**
+ * Every place that has a truth file in `dir`: the gallery cases first, in the gallery's order, then the other places by id. A folder
+ * that is not there yet holds none. A file that is not a place's truth file stops the list, with the file's name in the words.
+ */
 export async function listCases(dir: string): Promise<CaseInfo[]> {
   let names: string[]
   try {
@@ -146,30 +231,29 @@ export async function listCases(dir: string): Promise<CaseInfo[]> {
     if (missing(e)) return []
     throw e
   }
+  const ids = names
+    .filter((n) => n.endsWith('.geojson'))
+    .map((n) => n.slice(0, -'.geojson'.length))
+    .filter((id) => ID.test(id))
+  const order = [
+    ...Object.keys(GALLERY).filter((id) => ids.includes(id)),
+    ...ids.filter((id) => !Object.hasOwn(GALLERY, id)).sort(),
+  ]
   const cases: CaseInfo[] = []
-  for (const id of Object.keys(GALLERY)) {
-    if (!names.includes(`${id}.geojson`)) continue
-    const file = parseTruth(await readCase(dir, id), id)
-    const pictures = file.pictures.map((date) => {
-      const frame = GALLERY[id]!.frames.find((f) => f.date === date)
-      if (!frame)
-        throw new OutlinesError(
-          500,
-          `${id}.geojson names a picture of ${date}, and the gallery has none of that day.`,
-        )
-      return { date, url: `/gallery/${frame.file}` }
-    })
-    cases.push({
-      id,
-      name: EXAMPLES[id]!.name,
-      expect: file.expect,
-      years: file.years,
-      status: file.status === 'fixed' ? 'fixed' : 'draft',
-      pictures,
-      corners: pictureCorners(squareOf(id)),
-    })
-  }
+  for (const id of order) cases.push(await describeCase(dir, id))
   return cases
+}
+
+/** The bytes of one picture of a place outside the gallery: a file under `pictures/<id>/` of the folder, named by an id and a date. */
+export async function readPicture(dir: string, id: string, date: string): Promise<Buffer> {
+  checkId(id)
+  if (!DATE.test(date)) bad('That is not the date of a picture.')
+  try {
+    return await readFile(pictureFile(dir, id, date))
+  } catch (e) {
+    if (missing(e)) throw new OutlinesError(404, 'There is no such picture.')
+    throw e
+  }
 }
 
 type Position = [number, number]
@@ -229,8 +313,8 @@ async function writeAtomic(path: string, text: string): Promise<void> {
 }
 
 /**
- * The only writer of `status: "fixed"`. `body` is the page's list of areas (a FeatureCollection). The file keeps its case, expect,
- * years and pictures; it gets status, `fixedAt`, a source that says it was fixed, and the areas, numbered from 1. The server alone
+ * The only writer of `status: "fixed"`. `body` is the page's list of areas (a FeatureCollection). The file keeps its case, name,
+ * square, expect, years and pictures; it gets status, `fixedAt`, a source that says it was fixed, and the areas, numbered from 1. The server alone
  * decides each area's `how`: an outline equal to one in the file as it was keeps that one's `how`, any other is "owner".
  */
 export async function saveCase(
@@ -253,7 +337,7 @@ export async function saveCase(
   if (sent.case !== undefined && sent.case !== id) bad('These areas belong to another place.')
 
   const dLat = MARGIN_M / M_PER_DEG
-  const [w, s, e, n] = squareOf(id)
+  const [w, s, e, n] = squareOf(id, was)
   const dLon = dLat / Math.cos((((s + n) / 2) * Math.PI) / 180)
   const box: Bbox = [w - dLon, s - dLat, e + dLon, n + dLat]
 
@@ -284,6 +368,8 @@ export async function saveCase(
   const saved: TruthFile = {
     type: 'FeatureCollection',
     case: was.case,
+    ...(was.name === undefined ? {} : { name: was.name }),
+    ...(was.square === undefined ? {} : { square: was.square }),
     expect: was.expect,
     years: was.years,
     pictures: was.pictures,
@@ -320,18 +406,33 @@ export interface ApiRequest {
 }
 export interface ApiResponse {
   status: number
-  /** JSON text. */
-  body: string
+  /** The content type of `body`: JSON text, or the bytes of a picture. */
+  type: string
+  body: string | Buffer
 }
-const json = (status: number, value: unknown): ApiResponse => ({ status, body: JSON.stringify(value) })
+const JSON_TYPE = 'application/json; charset=utf-8'
+const json = (status: number, value: unknown): ApiResponse => ({
+  status,
+  type: JSON_TYPE,
+  body: JSON.stringify(value),
+})
 
-/** Routes one request of the dev server: /api/outlines (the cases), GET and PUT /api/outlines/<id> (one file). Every error is `{ error }`. */
+/**
+ * Routes one request of the dev server: /api/outlines (the cases), GET and PUT /api/outlines/<id> (one file), and GET
+ * /api/outlines/<id>/pictures/<date>.webp (a picture of a place outside the gallery). Every error is `{ error }`.
+ */
 export async function handle(req: ApiRequest, dir: string, now: Date = new Date()): Promise<ApiResponse> {
   try {
-    const match = /^\/api\/outlines(?:\/([^/]*))?$/.exec(new URL(req.url, 'http://localhost').pathname)
+    const { pathname } = new URL(req.url, 'http://localhost')
+    const picture = /^\/api\/outlines\/([^/]*)\/pictures\/([^/]*)\.webp$/.exec(pathname)
+    if (picture && req.method === 'GET')
+      return { status: 200, type: 'image/webp', body: await readPicture(dir, picture[1]!, picture[2]!) }
+    const match = /^\/api\/outlines(?:\/([^/]*))?$/.exec(pathname)
     const id = match?.[1] ?? ''
     if (match && req.method === 'GET')
-      return id === '' ? json(200, await listCases(dir)) : { status: 200, body: await readCase(dir, id) }
+      return id === ''
+        ? json(200, await listCases(dir))
+        : { status: 200, type: JSON_TYPE, body: await readCase(dir, id) }
     if (match && id !== '' && req.method === 'PUT') {
       if (!isOwnOrigin(req.origin, req.host))
         throw new OutlinesError(403, 'Saving works only from this page, opened at its own address.')

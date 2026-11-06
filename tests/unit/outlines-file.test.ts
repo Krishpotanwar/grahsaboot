@@ -1,4 +1,4 @@
-import { mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs'
+import { mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
@@ -7,6 +7,7 @@ import { GALLERY } from '../../src/data/gallery.ts'
 import { makeDisplayGrid } from '../../src/evidence/display.ts'
 import { fromMercator, toMercator } from '../../src/evidence/utm.ts'
 import { summarizeAoi, type Bbox } from '../../src/geo/aoi.ts'
+import { squareAround } from '../../src/geo/square.ts'
 import { handle, isOwnOrigin, listCases, pictureCorners, saveCase } from '../../dev/outlinesFile.ts'
 
 // The dev page that fixes the drafted changed areas (dev/outlines.html): its server side is these pure functions.
@@ -21,9 +22,9 @@ const bboxOf = (id: string): Bbox => {
   if (!s.ok) throw new Error(`${id}: not a valid square`)
   return s.summary.bbox
 }
-/** A closed rectangle over the fractions a to b of the case's square, at the 6 decimals a truth file holds. */
-const rect = (a: number, b: number): number[][] => {
-  const [w, s, e, n] = bboxOf(ID)
+/** A closed rectangle over the fractions a to b of a square (the airport's unless another is given), at the 6 decimals a truth file holds. */
+const rect = (a: number, b: number, bbox: Bbox = bboxOf(ID)): number[][] => {
+  const [w, s, e, n] = bbox
   const x = (f: number) => r6(w + (e - w) * f)
   const y = (f: number) => r6(s + (n - s) * f)
   return [
@@ -50,7 +51,7 @@ const truth = (features: object[], extra: object = {}) => ({
 
 let dir: string
 const file = (id = ID) => join(dir, `${id}.geojson`)
-const stored = () => JSON.parse(readFileSync(file(), 'utf8'))
+const stored = (id = ID) => JSON.parse(readFileSync(file(id), 'utf8'))
 /** `saveCase` as the page calls it: a body that is a string goes through as it is. */
 const put = (body: unknown, id = ID) =>
   saveCase(dir, id, typeof body === 'string' ? body : JSON.stringify(body), NOW)
@@ -60,6 +61,9 @@ const refusal = (p: Promise<unknown>) =>
     () => Promise.reject(new Error('the save was accepted')),
     (e: Error & { status: number }) => e,
   )
+
+/** The JSON a response holds (a picture's body is bytes). */
+const json = (r: { body: unknown }) => JSON.parse(String(r.body))
 
 beforeEach(() => {
   dir = mkdtempSync(join(tmpdir(), 'outlines-'))
@@ -128,10 +132,11 @@ describe("the picture's corners", () => {
 })
 
 describe('listing the cases', () => {
-  it('lists each gallery case that has a truth file, with its pictures and corners, and nothing else', async () => {
+  it('lists each gallery case that has a truth file, with its pictures and corners, and ignores other files', async () => {
     writeFileSync(file(), JSON.stringify(truth([])))
-    writeFileSync(file('not-a-case'), JSON.stringify(truth([])))
     writeFileSync(join(dir, 'notes.txt'), 'x')
+    writeFileSync(join(dir, 'Not A Name.geojson'), '{}')
+    mkdirSync(join(dir, 'pictures'))
     const frames = GALLERY[ID]!.frames
     expect(await listCases(dir)).toEqual([
       {
@@ -156,6 +161,152 @@ describe('listing the cases', () => {
   it('says so in plain words when a file names a picture the gallery does not have', async () => {
     writeFileSync(file(), JSON.stringify(truth([], { pictures: ['2018-02-22', '2024-01-01'] })))
     await expect(listCases(dir)).rejects.toThrow(/2024-01-01/)
+  })
+})
+
+describe('places outside the gallery', () => {
+  const OUT = 'noida-international-airport-2019-2025'
+  const NOIDA = 'noida-international-airport' // the gallery case whose square the place uses, as the second look's file does
+  const SQUARE = { lon: 77.6089, lat: 28.185, sideM: 2000 }
+  const NAME = 'Noida International Airport, Jewar (2019 to 2025)'
+  const DATES = ['2019-03-06', '2025-03-05']
+  /** A truth file of a place that is no gallery case: it carries its own name and square. */
+  const outside = (extra: object = {}) =>
+    truth([], { case: OUT, name: NAME, square: SQUARE, years: [2019, 2025], pictures: DATES, ...extra })
+  /** The picture files of a place, under pictures/<id>/. */
+  const pictures = (id = OUT) => {
+    mkdirSync(join(dir, 'pictures', id), { recursive: true })
+    for (const d of DATES) writeFileSync(join(dir, 'pictures', id, `${d}.webp`), `picture of ${id} on ${d}`)
+  }
+  const place = (id = OUT, extra: object = {}) => {
+    pictures(id)
+    writeFileSync(file(id), JSON.stringify(outside({ case: id, ...extra })))
+  }
+  const get = (url: string, method = 'GET') => handle({ method, url, host: '127.0.0.1:5190' }, dir, NOW)
+
+  it('is listed with the name and square of its file, its pictures from the pictures folder, and corners from its square', async () => {
+    place()
+    expect(await listCases(dir)).toEqual([
+      {
+        id: OUT,
+        name: NAME,
+        expect: 'change',
+        years: [2019, 2025],
+        status: 'draft',
+        pictures: DATES.map((date) => ({ date, url: `/api/outlines/${OUT}/pictures/${date}.webp` })),
+        corners: pictureCorners(bboxOf(NOIDA)), // the gallery's own square, so the same corners
+      },
+    ])
+  })
+
+  it('takes its corners from its own square: moved 500 m north, the corners move with it', async () => {
+    const moved = { ...SQUARE, lat: SQUARE.lat + 500 / 111195.08 }
+    place(OUT, { square: moved })
+    const ring = squareAround(moved.lon, moved.lat, moved.sideM)
+    const want = summarizeAoi({ kind: 'site', geometry: { type: 'Polygon', coordinates: [ring] } })
+    if (!want.ok) throw new Error('not a valid square')
+    const [listed] = await listCases(dir)
+    expect(listed!.corners).toEqual(pictureCorners(want.summary.bbox))
+    expect(listed!.corners).not.toEqual(pictureCorners(bboxOf(NOIDA)))
+  })
+
+  it('is listed after the gallery cases, which keep the gallery order, and by id among themselves', async () => {
+    // made in an order that is neither sorted nor the reverse of it, so that the order of the folder cannot pass for the sort
+    for (const id of ['m-place', 'zeta-place', 'alpha-place', 'constructor']) place(id)
+    const quiet = truth([], { case: 'sgnp-forest', pictures: ['2018-02-27', '2025-03-07'] })
+    writeFileSync(file('sgnp-forest'), JSON.stringify(quiet))
+    writeFileSync(file(), JSON.stringify(truth([])))
+    const listed = await listCases(dir)
+    expect(listed.map((c) => c.id)).toEqual([
+      ID,
+      'sgnp-forest',
+      'alpha-place',
+      'constructor',
+      'm-place',
+      'zeta-place',
+    ])
+    // "constructor" is a place of its own, not a gallery case
+    expect(listed.slice(2).map((c) => c.name)).toEqual([NAME, NAME, NAME, NAME])
+  })
+
+  it.each([
+    ['no name', { name: undefined }],
+    ['an empty name', { name: ' ' }],
+    ['no square', { square: undefined }],
+    ['a square without a side', { square: { lon: 77.6, lat: 28.2 } }],
+    ['a square that is not numbers', { square: { lon: 'x', lat: 28.2, sideM: 2000 } }],
+  ])('is not a truth file with %s: it needs a name and a square', async (_what, extra) => {
+    place(OUT, extra)
+    await expect(listCases(dir)).rejects.toThrow(/name and a square/)
+    const e = await refusal(put(truth([]), OUT))
+    expect([e.status, e.message]).toEqual([500, expect.stringMatching(/name and a square/)])
+  })
+
+  it('is refused when its square is not a valid square', async () => {
+    place(OUT, { square: { ...SQUARE, sideM: 50_000 } })
+    await expect(listCases(dir)).rejects.toThrow(/square/)
+  })
+
+  it('is refused, naming the file, when a picture of it is not there', async () => {
+    place()
+    rmSync(join(dir, 'pictures', OUT, `${DATES[1]}.webp`))
+    await expect(listCases(dir)).rejects.toThrow(`pictures/${OUT}/${DATES[1]}.webp`)
+  })
+
+  it('is refused when a picture is not named by a date, so that no path is made from it', async () => {
+    place(OUT, { pictures: ['../x', DATES[1]] })
+    await expect(listCases(dir)).rejects.toThrow(/date/)
+  })
+
+  it('has its pictures served, and only those: files under pictures/<id>/, by an id and a date', async () => {
+    place()
+    writeFileSync(join(dir, 'secret.webp'), 'not a picture of a place')
+    const ok = await get(`/api/outlines/${OUT}/pictures/${DATES[0]}.webp`)
+    expect([ok.status, ok.type, String(ok.body)]).toEqual([
+      200,
+      'image/webp',
+      `picture of ${OUT} on ${DATES[0]}`,
+    ])
+    expect(Buffer.isBuffer(ok.body)).toBe(true)
+    const refused: Array<[string, number]> = [
+      [`/api/outlines/${OUT}/pictures/2020-01-01.webp`, 404], // a picture that is not there
+      [`/api/outlines/other-place/pictures/${DATES[0]}.webp`, 404],
+      [`/api/outlines/${OUT}/pictures/..%2F..%2Fsecret.webp`, 400], // not a date
+      [`/api/outlines/${OUT}/pictures/20190306.webp`, 400],
+      [`/api/outlines/${OUT}/pictures/${DATES[0]}.png`, 404],
+      ['/api/outlines/..%2F/pictures/2019-03-06.webp', 400], // not a name
+      ['/api/outlines/NO/pictures/2019-03-06.webp', 400],
+      [`/api/outlines/${OUT}/pictures/../../secret.webp`, 400], // the path is made clean first: it names a place "secret.webp"
+    ]
+    for (const [url, status] of refused) {
+      const res = await get(url)
+      expect([url, res.status, typeof json(res).error]).toEqual([url, status, 'string'])
+    }
+    expect((await get(`/api/outlines/${OUT}/pictures/${DATES[0]}.webp`, 'POST')).status).toBe(404)
+  })
+
+  it('is saved within its own square, keeps its name and square, and refuses a corner far from that square', async () => {
+    place()
+    const out = await put(truth([feat(poly(rect(0.2, 0.3, bboxOf(NOIDA))))], { case: OUT }), OUT)
+    const keys = [
+      'type',
+      'case',
+      'name',
+      'square',
+      'expect',
+      'years',
+      'pictures',
+      'status',
+      'fixedAt',
+      'source',
+      'features',
+    ]
+    expect(Object.keys(out)).toEqual(keys)
+    expect(Object.keys(stored(OUT))).toEqual(keys)
+    expect(stored(OUT)).toMatchObject({ name: NAME, square: SQUARE, status: 'fixed', pictures: DATES })
+    // the airport is hundreds of kilometres from this square
+    const far = await refusal(put(truth([feat(poly(rect(0.2, 0.3)))], { case: OUT }), OUT))
+    expect([far.status, far.message]).toEqual([400, expect.stringMatching(/1 km/)])
   })
 })
 
@@ -300,14 +451,12 @@ describe('refusing', () => {
     expect(readdirSync(dir)).toEqual([`${ID}.geojson`])
   })
 
-  it('answers 400 for a name that is not a name, and 404 for a gallery case with no file or a file that is no gallery case', async () => {
-    for (const id of ['not-a-case', 'constructor'])
-      writeFileSync(file(id), JSON.stringify(truth([], { case: id })))
+  it('answers 400 for a name that is not a name, and 404 for a name that has no file', async () => {
     for (const id of ['../x', 'NAVI', 'a b', ''])
       expect((await refusal(put(truth([]), id))).status, id).toBe(400)
     for (const id of ['kudremukh-forest', 'not-a-case', 'constructor'])
       expect((await refusal(put(truth([]), id))).status, id).toBe(404)
-    expect(readdirSync(dir).sort()).toEqual(['constructor.geojson', 'not-a-case.geojson'])
+    expect(readdirSync(dir)).toEqual([])
   })
 })
 
@@ -344,7 +493,7 @@ describe('the page may only be saved from its own address', () => {
         NOW,
       )
       expect(res.status).toBe(403)
-      expect(JSON.parse(res.body)).toEqual({ error: expect.any(String) })
+      expect(json(res)).toEqual({ error: expect.any(String) })
     }
     expect(readFileSync(file(), 'utf8')).toBe(before)
   })
@@ -352,12 +501,12 @@ describe('the page may only be saved from its own address', () => {
   it('routes the list, one file and a save, and answers anything else with a JSON error', async () => {
     writeFileSync(file(), JSON.stringify(truth([])))
     const list = await handle(req('GET', '/api/outlines'), dir, NOW)
-    expect([list.status, JSON.parse(list.body)[0].id]).toEqual([200, ID])
+    expect([list.status, json(list)[0].id]).toEqual([200, ID])
     const one = await handle(req('GET', `/api/outlines/${ID}`), dir, NOW)
-    expect([one.status, one.body]).toEqual([200, readFileSync(file(), 'utf8')])
+    expect([one.status, String(one.body)]).toEqual([200, readFileSync(file(), 'utf8')])
     const body = JSON.stringify(truth([]))
     const saved = await handle(req('PUT', `/api/outlines/${ID}`, { origin: OWN, body }), dir, NOW)
-    expect([saved.status, JSON.parse(saved.body).status]).toEqual([200, 'fixed'])
+    expect([saved.status, json(saved).status]).toEqual([200, 'fixed'])
     const others = [
       ['GET', '/api/outlines/nope', 404],
       ['GET', '/api/outlines/NO', 400],
@@ -366,7 +515,7 @@ describe('the page may only be saved from its own address', () => {
     ] as const
     for (const [method, url, status] of others) {
       const res = await handle(req(method, url), dir, NOW)
-      expect([res.status, typeof JSON.parse(res.body).error]).toEqual([status, 'string'])
+      expect([res.status, typeof json(res).error]).toEqual([status, 'string'])
     }
   })
 })
