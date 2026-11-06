@@ -33,30 +33,26 @@ const serve = (body: unknown = ZONE) =>
       ? new Response(typeof body === 'string' ? body : JSON.stringify(body))
       : new Response('', { status: 404 }),
   )
-const lookup = (at: [number, number], years = YEARS, f: Parameters<typeof aefFiles>[4] = serve()) =>
-  aefFiles(at[0], at[1], 2000, years, f)
+const lookup = (
+  at: [number, number],
+  years = YEARS,
+  f: Parameters<typeof aefFiles>[4] = serve(),
+  signal?: AbortSignal,
+) => aefFiles(at[0], at[1], 2000, years, f, signal)
 
 describe('aefFiles', () => {
-  it('finds the airport in both years, and a window of about 200 pixels round its row and column', async () => {
+  it('finds the airport in both years, and the window of its square in the file', async () => {
     const f = serve()
-    const r = await lookup(AIRPORT, YEARS, f)
-    expect(r).toMatchObject({ ok: true, zone: '43N', files: [P17, P25] })
-    if (!r.ok) throw new Error('not ok')
-    const [x0, y0, x1, y1] = r.window
-    expect([x0 <= 4269 && 4269 < x1, y0 <= 5302 && 5302 < y1]).toEqual([true, true])
-    // 2 km at 10 m, and a little more where the square is turned against the grid; centred on the point (4269.2, 5302.2)
-    for (const side of [x1 - x0, y1 - y0]) {
-      expect(side).toBeGreaterThanOrEqual(200)
-      expect(side).toBeLessThan(210)
-    }
-    expect(Math.abs((x0 + x1) / 2 - 4269.2)).toBeLessThan(1)
-    expect(Math.abs((y0 + y1) / 2 - 5302.2)).toBeLessThan(1)
-    expect(f).toHaveBeenCalledTimes(1) // the zone's file, once, for both years
-    expect(f).toHaveBeenCalledWith('/aef/43N.json')
-  })
-
-  it('returns the files in the order of the years asked for', async () => {
-    expect(await lookup(AIRPORT, [2025, 2017])).toMatchObject({ ok: true, files: [P25, P17] })
+    // The point is row 5302, column 4269 of TILE (probed 2026-11-03), inside the window. The window is 204 by 202 pixels: 2 km at
+    // 10 m, and a little more where the square is turned against the grid. Its edges are 4167.996, 5201.535, 4370.483 and 5402.835
+    // pixels: the first two are floors, the last two ceilings.
+    expect(await lookup(AIRPORT, YEARS, f)).toEqual({
+      ok: true,
+      zone: '43N',
+      files: [P17, P25],
+      window: [4167, 5201, 4371, 5403],
+    })
+    expect(f.mock.calls.map((c) => c[0])).toEqual(['/aef/43N.json']) // the zone's file, once, for both years
   })
 
   it('says SPANS for a square across a file edge, a zone edge, or two files cut differently in the two years', async () => {
@@ -83,13 +79,60 @@ describe('aefFiles', () => {
     expect(await lookup(AIRPORT, YEARS, page)).toEqual({ ok: false, reason: 'NOT_COVERED' })
   })
 
-  it('says OFFLINE when the zone file cannot be fetched, and never throws', async () => {
+  it('says OFFLINE when the zone file cannot be fetched, and does not throw', async () => {
     const down = vi.fn(async () => {
       throw new TypeError('Failed to fetch')
     })
     const broken = vi.fn(async () => new Response('', { status: 503 }))
     for (const f of [down, broken])
-      expect(await lookup(AIRPORT, YEARS, f)).toEqual({ ok: false, reason: 'OFFLINE' })
+      for (const signal of [undefined, new AbortController().signal])
+        // a signal that is not aborted changes nothing
+        expect(await lookup(AIRPORT, YEARS, f, signal)).toEqual({ ok: false, reason: 'OFFLINE' })
+  })
+
+  it('uses only the entries of a zone file that are files: junk is NOT_COVERED, never a TypeError', async () => {
+    const air = { year: 2017, path: P17, ...TILE }
+    // A null threw a TypeError; the last two would be picked for the airport in 2017 if they were taken for files.
+    const junk = [null, 7, 'x', [], { ...air, path: 5 }, { ...air, path: 'west-as-text', west: '254240' }]
+    for (const files of [[null], junk])
+      expect(await lookup(AIRPORT, YEARS, serve({ files }))).toEqual({ ok: false, reason: 'NOT_COVERED' })
+    const mixed = serve({ ...ZONE, files: [...junk, ...ZONE.files] })
+    expect(await lookup(AIRPORT, YEARS, mixed)).toMatchObject({ ok: true, files: [P17, P25] })
+  })
+
+  it('throws a RangeError for arguments no place can have (a caller bug), and fetches nothing', async () => {
+    const f = serve()
+    const [lon, lat] = AIRPORT
+    const bad: Array<[number, number, number, [number, number]]> = [
+      [lon, lat, 0, YEARS],
+      [lon, lat, -5, YEARS],
+      [lon, lat, NaN, YEARS],
+      [NaN, lat, 2000, YEARS],
+      [lon, Infinity, 2000, YEARS],
+      [lon, lat, 2000, [2025, 2017]], // the years are before, then after
+      [lon, lat, 2000, [2025, 2025]],
+    ]
+    for (const args of bad) await expect(aefFiles(...args, f), args.join()).rejects.toThrow(RangeError)
+    expect(f).not.toHaveBeenCalled()
+  })
+
+  it('passes the signal on to the fetch, and a cancel rejects with the abort error: it is not OFFLINE', async () => {
+    const ctl = new AbortController()
+    // Like a real fetch: it never answers, and rejects with the signal's reason once the signal is aborted (at once if it is).
+    const hang = vi.fn(
+      (_url: string, init?: { signal?: AbortSignal }) =>
+        new Promise<Response>((_, reject) => {
+          const s = init?.signal
+          if (s?.aborted) reject(s.reason)
+          else s?.addEventListener('abort', () => reject(s.reason))
+        }),
+    )
+    const pending = lookup(AIRPORT, YEARS, hang, ctl.signal)
+    expect(hang).toHaveBeenCalledWith('/aef/43N.json', { signal: ctl.signal })
+    ctl.abort()
+    await expect(pending).rejects.toBe(ctl.signal.reason)
+    expect(ctl.signal.reason.name).toBe('AbortError')
+    await expect(lookup(AIRPORT, YEARS, hang, ctl.signal)).rejects.toBe(ctl.signal.reason) // already aborted at the call
   })
 
   it('reads the committed zone files: the airport and the sea give the same answers there', async () => {

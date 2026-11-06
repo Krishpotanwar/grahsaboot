@@ -10,8 +10,10 @@
  *   -> the two files must be cut from the same corner               else SPANS (one window reads both years)
  *   -> their paths (under config.aefBase) and the square's pixel window
  *
- *   Nothing throws for a place or a fetch: a refusal says why there is no map, and never half of one. Not here: reading the pixels
- *   (the imagery worker, plan Task 10) and the words for a refusal (the screen's).
+ *   A place or a fetch that goes wrong never throws: a refusal says why there is no map, and never half of one. Only bad arguments
+ *   throw (a RangeError: a coordinate or side that is not a finite number, a side of 0 or less, years not before then after), and the
+ *   caller's own cancel through `signal` rejects with its abort error. Not here: reading the pixels (the imagery worker, plan
+ *   Task 10) and the words for a refusal (the screen's).
  */
 import type { Window } from '../evidence/types.ts'
 import { toUtm, utmEpsgFor } from '../evidence/utm.ts'
@@ -31,7 +33,7 @@ export type AefReason = 'NOT_COVERED' | 'SPANS' | 'OFFLINE'
 export type AefLookup =
   { ok: true; zone: string; files: [string, string]; window: Window } | { ok: false; reason: AefReason }
 
-type Fetch = (url: string) => Promise<Response>
+type Fetch = (url: string, init?: { signal?: AbortSignal }) => Promise<Response>
 type Box = Pick<AefFile, 'west' | 'south' | 'east' | 'north'>
 
 /** Every file is a 10 m grid with its corner at the box's west and south edges, and its stored rows run north (the index's utm_west
@@ -39,21 +41,38 @@ type Box = Pick<AefFile, 'west' | 'south' | 'east' | 'north'>
  * (col, row) is at (west + 10 col, south + 10 row). */
 const PIXEL_M = 10
 
-/** A zone's files, or why there are none: NOT_COVERED when there is no file for it (a 404, or the page, which is what the Worker
- * answers an address it has no file for), OFFLINE when the fetch fails. */
-async function zoneFiles(zone: string, fetchJson: Fetch): Promise<AefFile[] | 'NOT_COVERED' | 'OFFLINE'> {
+/** Whether an entry of a zone file is a file: a text path, and a year and a box that are finite numbers. */
+const isFile = (e: unknown): e is AefFile => {
+  const x = e as Record<string, unknown> | null
+  return (
+    typeof x === 'object' &&
+    x !== null &&
+    typeof x.path === 'string' &&
+    [x.year, x.west, x.south, x.east, x.north].every(Number.isFinite)
+  )
+}
+
+/** A zone's files (the entries that are files), or why there are none: NOT_COVERED when there is no file for it (a 404, or the page,
+ * which is what the Worker answers an address it has no file for), OFFLINE when the fetch fails. A fetch that fails because the
+ * caller aborted `signal` is not OFFLINE: it rejects with the abort error. */
+async function zoneFiles(
+  zone: string,
+  fetchJson: Fetch,
+  signal?: AbortSignal,
+): Promise<AefFile[] | 'NOT_COVERED' | 'OFFLINE'> {
   let body: string
   try {
-    const res = await fetchJson(`/aef/${zone}.json`)
+    const res = await fetchJson(`/aef/${zone}.json`, { signal })
     if (res.status === 404) return 'NOT_COVERED'
     if (!res.ok) return 'OFFLINE'
     body = await res.text()
-  } catch {
+  } catch (e) {
+    if (signal?.aborted) throw e
     return 'OFFLINE'
   }
   try {
     const { files } = JSON.parse(body) as { files?: unknown }
-    return Array.isArray(files) ? (files as AefFile[]) : 'NOT_COVERED'
+    return Array.isArray(files) ? files.filter(isFile) : 'NOT_COVERED'
   } catch {
     return 'NOT_COVERED'
   }
@@ -75,7 +94,8 @@ function pick(files: AefFile[], year: number, b: Box): AefFile | 'SPANS' | 'NOT_
 /**
  * The two files, one per year, that hold the square of `sideM` metres round (lon, lat), and its pixel window in them (the same
  * window in both: x0, y0, x1, y1 at 10 m, x1 and y1 exclusive, rows counted from the south edge as the files store them).
- * `files` follow the order of `years`. `fetchJson` is `fetch`, handed in so a test needs no network.
+ * `years` is [before, after] and `files` follow it. `fetchJson` is `fetch`, handed in so a test needs no network; `signal` goes to
+ * it, and aborting it rejects with the abort error. A RangeError for arguments no place can have.
  */
 export async function aefFiles(
   lon: number,
@@ -83,12 +103,16 @@ export async function aefFiles(
   sideM: number,
   years: [number, number],
   fetchJson: Fetch = fetch,
+  signal?: AbortSignal,
 ): Promise<AefLookup> {
+  if (![lon, lat, sideM].every(Number.isFinite) || sideM <= 0)
+    throw new RangeError(`BAD_SQUARE:${lon},${lat},${sideM}`)
+  if (!(years[0] < years[1])) throw new RangeError(`BAD_YEARS:${years}`)
   const epsg = utmEpsgFor(lon, lat)
   const corners = squareAround(lon, lat, sideM).slice(0, 4)
   if (corners.some((c) => utmEpsgFor(c[0], c[1]) !== epsg)) return { ok: false, reason: 'SPANS' }
   const zone = `${epsg % 100}${epsg < 32700 ? 'N' : 'S'}`
-  const files = await zoneFiles(zone, fetchJson)
+  const files = await zoneFiles(zone, fetchJson, signal)
   if (typeof files === 'string') return { ok: false, reason: files }
   // The square is turned a little against the zone's grid, so the box of its corners is a little larger than the square.
   const xy = corners.map((c) => toUtm(epsg, c))

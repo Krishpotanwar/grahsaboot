@@ -456,6 +456,7 @@ You do **not** need any settings to run the site. Every service address has a pu
 | `VITE_GIBS_DAILY`                     | The picture of the Earth on the globe, one for each day                    | NASA GIBS VIIRS (NOAA-21), true colour        |
 | `VITE_SITE_ORIGIN`                    | The site's address on the saved video; the link-preview files must match   | `https://grahsaboot.in`                       |
 | `VITE_TERRAIN_TILES`                  | 3D terrain                                                                 | AWS Terrain Tiles                             |
+| `VITE_AEF_BASE`                       | The yearly AlphaEarth pictures, for finding change from year to year       | Source Cooperative's copy of Google's data    |
 | `VITE_CONTEXT_IMAGERY=0`              | Builds the site **without** the satellite view (`npm run build:nocontext`) | on                                            |
 
 Accounts have their own settings (`VITE_ACCOUNTS`, `VITE_SUPABASE_URL`, `VITE_SUPABASE_PUBLISHABLE_KEY`, and tooling secrets). They are explained in `.env.example` and are only for developers testing accounts. Real secrets must never be committed (the real `.env*` files are git-ignored). `npm run env:check` checks the pair of files.
