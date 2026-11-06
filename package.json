@@ -8,6 +8,7 @@
   },
   "scripts": {
     "dev": "vite",
+    "outlines": "vite --config dev/outlines.config.ts",
     "build": "vite build && tsx scripts/write-headers.ts dist",
     "preview": "vite preview",
     "typecheck": "tsc --noEmit -p tsconfig.json",
