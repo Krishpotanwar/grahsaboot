@@ -9,8 +9,12 @@
 //   4. For each cut 0.3 to 0.8: flags = mapped and below the cut, kept as patches by the report's rule, scored against the drawn
 //      area (tests/fixtures/aef-calibration/<case>.geojson, read only: this script never writes truth).
 //
-// Run in the VM: npx tsx scripts/probe-e/aef-look.mts [--self-test]. The self-test always runs first. Only the cache folder
-// (AEF_CACHE) is written; AEF_TRUTH points at another folder of truth files (a dry run), default tests/fixtures/aef-calibration.
+// `--look 2` is P22, the second look: five places (the airport with 2017 as its before year, Noida, a farmland quiet place, and the
+// reservoir and the forest of P21), each new square checked against the file index (a square across two files is moved by whole
+// 500 m steps), and a verdict only once all five truth files are fixed. Without the flag the run is P21's, and prints what it did.
+//
+// Run in the VM: npx tsx scripts/probe-e/aef-look.mts [--look 2] [--self-test]. The self-test always runs first. Only the cache
+// folder (AEF_CACHE) is written; AEF_TRUTH points at another folder of truth files (a dry run), default tests/fixtures/aef-calibration.
 import assert from 'node:assert/strict'
 import { createHash } from 'node:crypto'
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
@@ -18,8 +22,9 @@ import { tmpdir } from 'node:os'
 import { fromUrl, type BlockedSourceOptions, type GeoTIFFImage, type RemoteSourceOptions } from 'geotiff'
 import sharp from 'sharp'
 import { EXAMPLES } from '../../src/data/examples.ts'
-import type { XY } from '../../src/evidence/types.ts'
+import type { LonLat, XY } from '../../src/evidence/types.ts'
 import { fromUtm, toUtm, utmEpsgFor } from '../../src/evidence/utm.ts'
+import { squareAround } from '../../src/geo/square.ts'
 
 const CACHE =
   process.env.AEF_CACHE ?? '.superpowers/sdd/2026-11-03-grahsaboot-next-phase-public/aef-look/cache'
@@ -34,20 +39,51 @@ const CUTS = [0.3, 0.4, 0.5, 0.6, 0.7, 0.8]
 const BLOCK = 3 // the report's rule: opened by a block 3 native pixels (30 m) across ...
 const MIN_PATCH = 30 // ... and patches from 30 native pixels (0.3 ha)
 const HA_PER_PX = 0.01 // a 10 m pixel is 100 m2
+const SIDE_M = 2000 // every square of both looks: 2 km, 400 ha
 const READ: RemoteSourceOptions & BlockedSourceOptions = { allowFullFile: false, blockSize: 65536 }
+
+type Kind = 'change' | 'quiet'
+type Spec = {
+  id: string
+  kind: Kind
+  years?: [number, number] // else the years of the gallery example's two pictures
+  square?: string // the gallery example whose square this is; else the example of the same id; else its truth file names the square
+  fresh?: boolean // a square never read before: checked against the file index, moved by P22's 500 m rule if it spans two files
+}
 // Fixed before any run (P21): the three places and what each is expected to show.
-const PLACES = [
+const PLACES: Spec[] = [
   { id: 'navi-mumbai-airport', kind: 'change' },
   { id: 'mallanna-sagar-reservoir', kind: 'change' },
   { id: 'sgnp-forest', kind: 'quiet' },
-] as const
+]
+// Fixed before any run (P22, `--look 2`): the airport with an earlier before year, Noida, a farmland quiet place whose square its
+// truth file names, and the reservoir and the forest of P21 with their windows and truth files.
+const LOOK2: Spec[] = [
+  {
+    id: 'navi-mumbai-airport-2017-2025',
+    kind: 'change',
+    square: 'navi-mumbai-airport',
+    years: [2017, 2025],
+    fresh: true,
+  },
+  {
+    id: 'noida-international-airport-2019-2025',
+    kind: 'change',
+    square: 'noida-international-airport',
+    years: [2019, 2025],
+    fresh: true,
+  },
+  { id: 'farmland-moga-2018-2025', kind: 'quiet', years: [2018, 2025], fresh: true },
+  { id: 'mallanna-sagar-reservoir', kind: 'change' },
+  { id: 'sgnp-forest', kind: 'quiet' },
+]
 
-type Kind = 'change' | 'quiet'
 type Box = { west: number; south: number; east: number; north: number }
 interface Place {
   id: string
   kind: Kind
   years: [number, number]
+  stem: string // names the cached windows, so one square and year is read once
   sq: Box // the case square, lon/lat
   epsg: number
   zone: string
@@ -55,13 +91,11 @@ interface Place {
 }
 type Row = Box & { year: number; zone: string; path: string }
 type Net = { reqs: number; bytes: number; seconds: number }
-interface Win {
+type Fitted = { place: Place; move: [number, number] } // a place after P22's rule: the square read, and how far it was moved (m)
+type Pix = { c0: number; r0: number; w: number; h: number } // a window of a file's pixel grid
+interface Win extends Pix {
   url: string
   transform: number[]
-  c0: number
-  r0: number
-  w: number
-  h: number
   data: Int8Array
   net: Net // what the network read cost, kept in the cache record
   cached: boolean
@@ -77,7 +111,8 @@ interface Compared {
 type Looked =
   { place: Place; ok: true; wins: [Win, Win]; cmp: Compared } | { place: Place; ok: false; reason: string }
 type Ring = XY[]
-type Truth = { status: string; polygons: Ring[][] }
+type Truth = { status: string; polygons: Ring[][]; square?: Box } // square: the one it was drawn on, when the file says
+type Drawn = Array<Truth | null> // the truth files of the places of a look, null where there is none yet
 type Tally = { patch: number; inter: number; truth: number; mapped: number } // pixel counts on mapped ground
 type Kept = { mask: Uint8Array; patches: number; pixels: number }
 
@@ -284,17 +319,21 @@ async function streamIndex(zones: ReadonlySet<string>, years: ReadonlySet<number
   return rows
 }
 
-/** The kept index rows for these places: from the cache when it was made for the same zones and years, else streamed once. */
-async function indexRows(places: Place[]): Promise<Row[]> {
-  const zones = new Set(places.map((p) => p.zone))
-  const years = new Set(places.flatMap((p) => p.years))
-  const key = `${[...zones].sort()}|${[...years].sort()}`
+/** Whether an index cache made for `key` ("zones|years") holds every one of these zones and years. */
+const covers = (key: string, zones: string[], years: number[]): boolean => {
+  const [z = [], y = []] = key.split('|').map((part) => part.split(','))
+  return zones.every((x) => z.includes(x)) && years.every((x) => y.includes(String(x)))
+}
+
+/** The kept index rows for these zones and years: from the cache when it holds them all, else streamed once (and cached). */
+async function indexRows(zones: string[], years: number[]): Promise<Row[]> {
   const file = `${CACHE}/index-rows.json`
   if (existsSync(file)) {
     const c = JSON.parse(readFileSync(file, 'utf8')) as { key: string; rows: Row[] }
-    if (c.key === key) return c.rows
+    if (covers(c.key, zones, years)) return c.rows
   }
-  const rows = await streamIndex(zones, years)
+  const rows = await streamIndex(new Set(zones), new Set(years))
+  const key = `${[...zones].sort()}|${[...years].sort()}`
   const meta = { key, source: INDEX_URL, fetchedAt: new Date().toISOString(), rows }
   writeFileSync(file, JSON.stringify(meta, null, 1))
   return rows
@@ -316,18 +355,89 @@ function findFile(rows: Row[], p: Place, year: number): { row: Row } | { status:
   return { status: touches ? 'SPANS' : 'NOT_COVERED' }
 }
 
-function placeOf(id: string, kind: Kind): Place {
-  const ex = EXAMPLES[id]
-  if (!ex || ex.aoi.kind !== 'site' || !ex.before || !ex.after) throw new Error(`NO_CASE:${id}`)
-  const ring = ex.aoi.geometry.coordinates[0]!
-  const sq = { west: ring[0]![0], south: ring[0]![1], east: ring[1]![0], north: ring[2]![1] }
+const boxOf = (ring: LonLat[]): Box => ({
+  west: ring[0]![0],
+  south: ring[0]![1],
+  east: ring[1]![0],
+  north: ring[2]![1],
+})
+const sameBox = (a: Box, b: Box) =>
+  (['west', 'south', 'east', 'north'] as const).every((k) => Math.abs(a[k] - b[k]) < 1e-6)
+
+/** The square's UTM zone and its bounding box in metres (from the four corners, so a little larger than the rotated square). */
+function utmOf(sq: Box): Pick<Place, 'epsg' | 'zone' | 'utm'> {
   const epsg = utmEpsgFor((sq.west + sq.east) / 2, (sq.south + sq.north) / 2)
   const xy = [sq.west, sq.east].flatMap((lon) => [sq.south, sq.north].map((lat) => toUtm(epsg, [lon, lat])))
   const es = xy.map((c) => c[0])
   const ns = xy.map((c) => c[1])
-  const utm = { west: Math.min(...es), south: Math.min(...ns), east: Math.max(...es), north: Math.max(...ns) }
-  const years: [number, number] = [Number(ex.before.slice(0, 4)), Number(ex.after.slice(0, 4))]
-  return { id, kind, years, sq, epsg, zone: `${epsg % 100}N`, utm }
+  return {
+    epsg,
+    zone: `${epsg % 100}N`,
+    utm: { west: Math.min(...es), south: Math.min(...ns), east: Math.max(...es), north: Math.max(...ns) },
+  }
+}
+
+type NamedSquare = { lon: number; lat: number; sideM: number } // the centre and side squareAround takes
+function parseSquare(s: unknown, file: string): NamedSquare | null {
+  if (s === undefined) return null
+  const q = s as Partial<NamedSquare>
+  if (!Number.isFinite(q.lon) || !Number.isFinite(q.lat) || q.sideM !== SIDE_M)
+    throw new Error(`BAD_SQUARE:${file}`)
+  return q as NamedSquare
+}
+
+/** The square a truth file names, null while the file or its `square` is not there yet. */
+function truthSquare(id: string, dir = TRUTH_DIR): NamedSquare | null {
+  const file = `${dir}/${id}.geojson`
+  return existsSync(file)
+    ? parseSquare((JSON.parse(readFileSync(file, 'utf8')) as { square?: unknown }).square, file)
+    : null
+}
+
+/** A place of a look, or null while its square is still unknown (the truth file that names it is not there yet). */
+function placeOf(s: Spec): Place | null {
+  const ex = EXAMPLES[s.square ?? s.id]
+  const aoi = ex?.aoi
+  if (aoi && aoi.kind !== 'site') throw new Error(`NO_CASE:${s.id}`)
+  const named = aoi ? null : truthSquare(s.id)
+  if (!aoi && !named) return null
+  const ring = aoi ? aoi.geometry.coordinates[0]! : squareAround(named!.lon, named!.lat, named!.sideM)
+  const years = s.years ?? [Number(ex?.before?.slice(0, 4)), Number(ex?.after?.slice(0, 4))]
+  if (!years.every(Number.isFinite)) throw new Error(`NO_CASE:${s.id}`)
+  const sq = boxOf(ring)
+  return {
+    id: s.id,
+    kind: s.kind,
+    years: years as [number, number],
+    stem: s.square ?? s.id,
+    sq,
+    ...utmOf(sq),
+  }
+}
+
+// P22's rule: a square across two files is moved by whole 500 m steps. Every move of up to 2 km, the smallest first, west and south
+// before east and north on a tie.
+const STEPS = [-4, -3, -2, -1, 0, 1, 2, 3, 4].map((k) => k * 500)
+const MOVES = STEPS.flatMap((de) => STEPS.map((dn): [number, number] => [de, dn])).sort(
+  (a, b) => Math.abs(a[0]) + Math.abs(a[1]) - Math.abs(b[0]) - Math.abs(b[1]) || a[0] - b[0] || a[1] - b[1],
+)
+
+/** The same square moved by (de, dn) metres on its UTM grid. */
+function shifted(p: Place, de: number, dn: number): Place {
+  const [e, n] = toUtm(p.epsg, [(p.sq.west + p.sq.east) / 2, (p.sq.south + p.sq.north) / 2])
+  const [lon, lat] = fromUtm(p.epsg, [e + de, n + dn])
+  const sq = boxOf(squareAround(lon, lat, SIDE_M))
+  return { ...p, sq, ...utmOf(sq) }
+}
+
+/** P22's rule, decided from the file index alone: the square itself if one file per year holds all of it, else the first square
+ * moved by whole 500 m steps (the smallest move first) that one file per year holds; null if no move of up to 2 km does. */
+function fit(p: Place, rows: Row[]): Fitted | null {
+  for (const move of MOVES) {
+    const place = move[0] || move[1] ? shifted(p, move[0], move[1]) : p
+    if (place.years.every((y) => 'row' in findFile(rows, place, y))) return { place, move }
+  }
+  return null
 }
 
 // ---- windows: the pixels whose centres are inside the square ---------------------------------------------------------------
@@ -337,7 +447,7 @@ function isInside(t: readonly number[], p: Place, col: number, row: number): boo
 }
 
 /** The tightest pixel window holding every pixel of the file's grid whose centre is inside the square. */
-function windowFor(t: readonly number[], p: Place): { c0: number; r0: number; w: number; h: number } {
+function windowFor(t: readonly number[], p: Place): Pix {
   const lo = rowColFor(t, p.utm.west, p.utm.south)
   const hi = rowColFor(t, p.utm.east, p.utm.north)
   const [ra, rb] = [lo.row, hi.row].sort((x, y) => x - y) as [number, number]
@@ -357,11 +467,7 @@ function windowFor(t: readonly number[], p: Place): { c0: number; r0: number; w:
   return { c0, r0, w: c1 - c0 + 1, h: r1 - r0 + 1 }
 }
 
-function insideMask(
-  t: readonly number[],
-  p: Place,
-  win: { c0: number; r0: number; w: number; h: number },
-): Uint8Array {
+function insideMask(t: readonly number[], p: Place, win: Pix): Uint8Array {
   const m = new Uint8Array(win.w * win.h)
   for (let y = 0; y < win.h; y++)
     for (let x = 0; x < win.w; x++) m[y * win.w + x] = isInside(t, p, win.c0 + x, win.r0 + y) ? 1 : 0
@@ -435,9 +541,11 @@ function checkFile(im: GeoTIFFImage, t: number[], p: Place, row: Row, url: strin
 }
 
 async function readWindow(p: Place, year: number, row: Row): Promise<Win> {
-  const stem = `${CACHE}/${p.id}-${year}`
+  const stem = `${CACHE}/${p.stem}-${year}`
   const hit = loadCached(stem)
-  if (hit) return hit
+  const same = (a: Pix, b: Pix) => a.c0 === b.c0 && a.r0 === b.r0 && a.w === b.w && a.h === b.h
+  // A cached window counts only if it is this file's window of this square: a moved square, or another file, reads again.
+  if (hit && hit.url === MIRROR + row.path && same(hit, windowFor(hit.transform, p))) return hit
   const url = MIRROR + row.path
   const start = performance.now()
   const before = { ...traffic }
@@ -508,6 +616,7 @@ function readTruth(p: Place): Truth | null {
     case?: string
     years?: number[]
     status?: string
+    square?: unknown
     features?: Array<{ geometry?: { type?: string; coordinates?: unknown } }>
   }
   if (j.type !== 'FeatureCollection' || j.case !== p.id || !Array.isArray(j.features))
@@ -521,7 +630,12 @@ function readTruth(p: Place): Truth | null {
       return (g.coordinates as unknown[][]).map((poly) => poly.map((r) => toRing(r, file)))
     throw new Error(`BAD_GEOMETRY:${file}`)
   })
-  return { status: String(j.status), polygons }
+  const named = parseSquare(j.square, file)
+  return {
+    status: String(j.status),
+    polygons,
+    square: named ? boxOf(squareAround(named.lon, named.lat, named.sideM)) : undefined,
+  }
 }
 
 /** Truth pixels of the window: a pixel is drawn when its centre is inside a drawn polygon (projected to the file's zone). */
@@ -645,7 +759,10 @@ function printCase({ place, truth, rows }: Scored): void {
   })
 }
 
-/** The verdict exactly as P21 states it; returns the index of the cut whose lower known-change overlap is highest (for the pictures). */
+const WORDS: Record<number, string> = { 3: 'three', 5: 'five' } // how many bars a look holds: P21 has three, P22 five
+
+/** The verdict as P21 and P22 state it (one cut must hold every bar); returns the index of the cut whose lower known-change overlap
+ * is highest (for the pictures). */
 function verdict(scored: Scored[], draft: boolean): number {
   const holds = (k: number) =>
     scored.every((s) => (s.place.kind === 'quiet' ? quietBar(s.rows[k]!) : changeBar(s.rows[k]!)))
@@ -654,7 +771,7 @@ function verdict(scored: Scored[], draft: boolean): number {
   console.log(
     passing.length
       ? `PASS at cut ${passing.join(', ')}: every bar holds at the same cut.`
-      : 'STOP: no one cut holds all three bars.',
+      : `STOP: no one cut holds all ${WORDS[scored.length] ?? scored.length} bars.`,
   )
   const lowest = (k: number) =>
     Math.min(
@@ -758,6 +875,98 @@ function selfTest(): void {
   saveCached(`${dir}/t`, win, 2018, 1)
   assert.deepEqual(loadCached(`${dir}/t`), { ...win, cached: true })
   rmSync(dir, { recursive: true })
+  // P22 (look 2): its places, the index cache's coverage, a square named by a truth file, and the 500 m rule
+  assert.deepEqual([LOOK2.length, LOOK2.filter((s) => s.fresh).length], [5, 3])
+  const two = placeOf(LOOK2[0]!)!
+  assert.deepEqual([two.years, two.stem], [[2017, 2025], 'navi-mumbai-airport'])
+  assert.ok(covers('43N,44N|2017,2018,2019,2025', ['43N'], [2018, 2025]))
+  assert.ok(!covers('43N,44N|2018,2025', ['43N'], [2017]))
+  const here = mkdtempSync(`${tmpdir()}/aef-truth-`)
+  assert.equal(truthSquare('x', here), null) // no truth file yet
+  writeFileSync(`${here}/x.geojson`, '{"features":[]}')
+  assert.equal(truthSquare('x', here), null) // a file that does not name its square yet
+  writeFileSync(`${here}/x.geojson`, '{"square":{"lon":75.1,"lat":30.8,"sideM":2000}}')
+  assert.deepEqual(truthSquare('x', here), { lon: 75.1, lat: 30.8, sideM: 2000 })
+  rmSync(here, { recursive: true })
+  const u = two.utm
+  const base = { zone: '43N', path: 'f.tiff', west: u.west - 5000, south: u.south - 5000 }
+  const files = (east: number, north = u.north + 5000): Row[] =>
+    [2017, 2025].map((year) => ({ ...base, year, east, north }))
+  assert.deepEqual(fit(two, files(u.east + 5000))?.move, [0, 0]) // inside one file each year: no move
+  assert.deepEqual(fit(two, files(u.east - 300))?.move, [-500, 0]) // 300 m over the east edge: one step west
+  assert.deepEqual(fit(two, files(u.east - 600))?.move, [-1000, 0]) // 600 m over: two steps
+  assert.deepEqual(fit(two, files(u.east - 300, u.north - 300))?.move, [-500, -500]) // over a corner
+  assert.equal(fit(two, []), null) // no file there
+}
+
+/** After the tables: the scoring (or the line saying why not) and one picture per place, named `prefix` + the place's id. */
+async function finish(
+  looked: Looked[],
+  truths: Drawn,
+  notScored: string | null,
+  prefix: string,
+): Promise<void> {
+  const masks = looked.map((l, i) => (l.ok ? truthMask(truths[i], l.place, l.wins[0]) : null))
+  let cut = 0.5 // the provisional cut for the pictures until there is a verdict
+  if (notScored) console.log(notScored)
+  else cut = CUTS[score(looked as Ready[], truths as Truth[], masks as Uint8Array[])]!
+  for (const [i, l] of looked.entries())
+    if (l.ok) await writePng(`${CACHE}/${prefix}${l.place.id}.png`, l.cmp, patchesAt(l.cmp, cut), masks[i]!)
+}
+
+/** What the file index says of a spec's square, in plain words (the row of the squares table). */
+function squareResult(s: Spec, p: Place | null, f: Fitted | null): string {
+  if (!p) return 'no truth file naming its square yet: not read'
+  if (!s.fresh) return 'carried from P21: its windows and truth are unchanged'
+  if (!f) return 'NOT PLACED: no square of this size inside one file each year within 2 km: not read'
+  return f.move[0] || f.move[1]
+    ? `SPANS two files: moved ${f.move[0]} m east, ${f.move[1]} m north`
+    : 'inside one file each year'
+}
+
+/** Why a place cannot be scored yet (an empty list: it can): its window, its truth file, its status, or the square it was drawn on. */
+function whyNot(l: Looked, t: Truth | null): string[] {
+  const id = l.place.id
+  if (!l.ok) return [`${id}: ${l.reason}`]
+  if (!t) return [`${id}: no truth file`]
+  if (t.status !== 'fixed') return [`${id}: truth ${t.status}`]
+  return t.square && !sameBox(t.square, l.place.sq)
+    ? [`${id}: drawn on another square than the one read`]
+    : []
+}
+
+/** P22: the squares against the file index, the windows, and a verdict only once all five truth files are fixed. */
+async function runLook2(): Promise<void> {
+  const rows = await indexRows(['43N', '44N'], [2017, 2018, 2019, 2025])
+  const placed: Place[] = []
+  const waiting: string[] = []
+  const table: string[] = []
+  for (const s of LOOK2) {
+    const p = placeOf(s)
+    const f: Fitted | null = p && (s.fresh ? fit(p, rows) : { place: p, move: [0, 0] })
+    const result = squareResult(s, p, f)
+    const sq = f?.place.sq
+    const centre = sq
+      ? `${((sq.west + sq.east) / 2).toFixed(5)}, ${((sq.south + sq.north) / 2).toFixed(5)}`
+      : ''
+    table.push(
+      `| ${s.id} | ${centre} | ${f?.place.zone ?? ''} | ${(p?.years ?? s.years ?? []).join(', ')} | ${result} |`,
+    )
+    if (f) placed.push(f.place)
+    else waiting.push(`${s.id}: ${result}`)
+  }
+  console.log('\n## Squares against the file index (P22)\n')
+  console.log(
+    ['| case | centre (lon, lat) | zone | years | result |', '|---|---|---|---|---|', ...table].join('\n'),
+  )
+  const looked: Looked[] = []
+  for (const p of placed) looked.push(await look(p, rows))
+  printWindows(looked)
+  printSimilarity(looked)
+  const truths = looked.map((l) => readTruth(l.place))
+  waiting.push(...looked.flatMap((l, i) => whyNot(l, truths[i])))
+  const notScored = waiting.length ? `\nPROVISIONAL: not scored (${waiting.join('; ')}).` : null
+  await finish(looked, truths, notScored, 'look2-')
 }
 
 async function main(): Promise<void> {
@@ -767,20 +976,25 @@ async function main(): Promise<void> {
     return
   }
   mkdirSync(CACHE, { recursive: true })
-  const places = PLACES.map((p) => placeOf(p.id, p.kind))
-  const rows = await indexRows(places)
+  const at = process.argv.indexOf('--look')
+  if (at >= 0 && process.argv[at + 1] !== '2')
+    throw new Error('USAGE: --look 2 (without the flag: the first look, P21)')
+  if (at >= 0) return runLook2()
+  const places = PLACES.map((s) => placeOf(s)!)
+  const rows = await indexRows(
+    [...new Set(places.map((p) => p.zone))],
+    [...new Set(places.flatMap((p) => p.years))],
+  )
   const looked: Looked[] = []
   for (const p of places) looked.push(await look(p, rows))
   printWindows(looked)
   printSimilarity(looked)
   const truths = looked.map((l) => readTruth(l.place))
-  const masks = looked.map((l, i) => (l.ok ? truthMask(truths[i], l.place, l.wins[0]) : null))
   const missing = looked.filter((l, i) => !l.ok || !truths[i]).map((l) => l.place.id)
-  let cut = 0.5 // the provisional cut for the pictures until there is a verdict
-  if (missing.length) console.log(`\nNot scored: no window or no truth file yet for ${missing.join(', ')}.`)
-  else cut = CUTS[score(looked as Ready[], truths as Truth[], masks as Uint8Array[])]!
-  for (const [i, l] of looked.entries())
-    if (l.ok) await writePng(`${CACHE}/${l.place.id}.png`, l.cmp, patchesAt(l.cmp, cut), masks[i]!)
+  const notScored = missing.length
+    ? `\nNot scored: no window or no truth file yet for ${missing.join(', ')}.`
+    : null
+  await finish(looked, truths, notScored, '')
 }
 
 await main()
