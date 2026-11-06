@@ -28,6 +28,12 @@ export const config = {
     'VITE_TERRAIN_TILES',
     'https://s3.amazonaws.com/elevation-tiles-prod/terrarium/{z}/{x}/{y}.png',
   ),
+  /**
+   * The AlphaEarth yearly pictures on the Source Cooperative mirror of Google's bucket (CORS open, not officially supported by Google):
+   * a file is `<aefBase>/<path>`, `path` as public/aef/<zone>.json has it. Only Node reads this host until the imagery worker does (plan
+   * Task 10), which adds it to the policy's connect-src in scripts/csp.ts; nothing here is in the policy yet.
+   */
+  aefBase: pick('VITE_AEF_BASE', 'https://data.source.coop/tge-labs/aef/v1/annual'),
   /** Test hooks and localhost data hosts are allowed outside production builds or when explicitly enabled for e2e. */
   testMode: env.MODE !== 'production' || env.VITE_TEST_HOOKS === '1',
   /**
