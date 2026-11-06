@@ -85,6 +85,23 @@ describe('rowColFor', () => {
     ])
       expect(() => rowColFor(bad, 296932, 2101022)).toThrow('BAD_TRANSFORM')
   })
+  it('refuses an origin, a scale or a point that is not finite, and a scale so small that the answer is no pixel', () => {
+    const [e, n] = [296932, 2101022]
+    const bad: Array<[number[], number, number]> = [
+      [set(up, 3, NaN), e, n],
+      [set(up, 7, NaN), e, n],
+      [set(up, 3, Infinity), e, n],
+      [set(up, 7, -Infinity), e, n],
+      [set(up, 0, Infinity), e, n],
+      [set(up, 5, -Infinity), e, n],
+      [up, NaN, n],
+      [up, e, Infinity],
+      // 42692 / 1e-300 is a finite 4e304, which is no column: the answer must be a pixel number, not only finite
+      [set(up, 0, 1e-300), e, n],
+      [set(up, 5, 1e-300), e, n],
+    ]
+    for (const [t, x, y] of bad) expect(() => rowColFor(t, x, y)).toThrow('BAD_TRANSFORM')
+  })
 })
 
 describe('embedChange: the similarity of two years', () => {
@@ -149,15 +166,18 @@ describe('embedChange: no data', () => {
 })
 
 describe('embedChange: the patches that count', () => {
-  const CASES: Array<[string, Where, number]> = [
-    ['a lone pixel', rect(5, 5, 1, 1), 0],
-    ['a 5 x 5 block, 25 pixels', rect(5, 5, 5, 5), 0],
-    ['a line one pixel thick, however long', rect(0, 9, W, 1), 0],
-    ['a band two pixels thick, however long', rect(0, 9, W, 2), 0],
-    ['a 6 x 6 block', rect(5, 5, 6, 6), 36],
-    ['a 6 x 5 block, exactly 30 pixels', rect(5, 5, 6, 5), 30],
+  const noCorner: Where = (x, y) => rect(5, 5, 6, 5)(x, y) && !(x === 5 && y === 5) // 29 pixels, all of them opened blocks
+  const CASES: Array<[string, number, Where]> = [
+    ['a lone pixel', 0, rect(5, 5, 1, 1)],
+    ['a 5 x 5 block, 25 pixels', 0, rect(5, 5, 5, 5)],
+    ['a line one pixel thick, however long', 0, rect(0, 9, W, 1)],
+    ['a band two pixels thick, however long', 0, rect(0, 9, W, 2)],
+    ['a 6 x 6 block', 36, rect(5, 5, 6, 6)],
+    ['a 6 x 5 block, exactly 30 pixels', 30, rect(5, 5, 6, 5)],
+    ['a 6 x 5 block with a corner gone, 29 pixels', 0, noCorner],
+    ['a band three pixels thick and 20 long, 60 pixels', 60, rect(0, 9, W, 3)],
   ]
-  it.each(CASES)('%s: %i pixels changed', (_name, where, kept) => {
+  it.each(CASES)('%s: %i pixels changed', (_name, kept, where) => {
     const r = run(where)
     expect(r.changed).toBe(kept)
     expect(r.patches).toEqual(kept ? maskOf(where) : new Uint8Array(W * W))
@@ -175,6 +195,50 @@ describe('embedChange: the patches that count', () => {
   })
   it('adds up patches that are apart', () => {
     expect(run(either(rect(1, 1, 6, 6), rect(11, 11, 6, 6))).changed).toBe(72)
+  })
+})
+
+describe('embedChange: inside an outline', () => {
+  /** Changed pixels where `where` holds, counted only where `inside` holds. */
+  const within = (where: Where, inside: Where) => embedChange(...pair(where), W, 2, EMBED_CUT, maskOf(inside))
+
+  it('does not count a change outside the outline, nor its pixels as valid or no data', () => {
+    const block = rect(5, 5, 6, 6)
+    const r = within(block, rect(12, 0, 8, W))
+    expect([r.changed, r.valid, r.noData]).toEqual([0, 8 * W, 0])
+    expect(sum(r.patches)).toBe(0)
+    expect(r.similarity[7 * W + 7]).toBeCloseTo(0, 6) // the picture still covers the whole grid
+    expect(run(block).changed).toBe(36) // the same two years with no outline
+  })
+  it('judges a patch the outline cuts by the part inside it only', () => {
+    // 36 pixels in all and 18 of them inside: under 30, so none count
+    expect(within(rect(5, 5, 6, 6), (x) => x < 8).changed).toBe(0)
+    // 60 pixels in all and 36 of them inside: those count, and only those
+    const r = within(rect(2, 5, 10, 6), (x) => x < 8)
+    expect(r.changed).toBe(36)
+    expect(r.patches).toEqual(maskOf(rect(2, 5, 6, 6)))
+  })
+  it('counts valid and no-data pixels inside the outline only', () => {
+    const [a, b] = pair(() => false)
+    a[(3 * W + 3) * 2] = -128 // inside: year one, column 3, row 3
+    b[(5 * W + 5) * 2 + 1] = -128 // inside: year two, column 5, row 5
+    a[(12 * W + 12) * 2] = -128 // outside
+    const r = embedChange(a, b, W, 2, EMBED_CUT, maskOf(rect(0, 0, 10, 10)))
+    expect([r.noData, r.valid]).toEqual([2, 98])
+    expect(r.similarity[12 * W + 12]).toBeNaN() // the picture is not cut to the outline
+    const whole = embedChange(a, b, W, 2)
+    expect([whole.noData, whole.valid]).toEqual([3, W * W - 3])
+  })
+  it('counts everything when the outline is the whole grid, and nothing when it is empty', () => {
+    const [a, b] = pair(rect(5, 5, 6, 6))
+    expect(embedChange(a, b, W, 2, EMBED_CUT, new Uint8Array(W * W).fill(1))).toEqual(embedChange(a, b, W, 2))
+    const none = embedChange(a, b, W, 2, EMBED_CUT, new Uint8Array(W * W))
+    expect([none.changed, none.valid, none.noData, sum(none.patches)]).toEqual([0, 0, 0, 0])
+  })
+  it('throws SIZE_MISMATCH for an outline that is not one byte a pixel', () => {
+    const [a, b] = pair(() => false)
+    for (const n of [W * W - 1, W * W + 1, 0])
+      expect(() => embedChange(a, b, W, 2, EMBED_CUT, new Uint8Array(n))).toThrow('SIZE_MISMATCH')
   })
 })
 
