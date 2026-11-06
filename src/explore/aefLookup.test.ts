@@ -111,6 +111,8 @@ describe('aefFiles', () => {
       [lon, Infinity, 2000, YEARS],
       [lon, lat, 2000, [2025, 2017]], // the years are before, then after
       [lon, lat, 2000, [2025, 2025]],
+      [lon, lat, 2000, [2017.5, 2025]], // and whole numbers: text years are in order as text, and would find no file
+      [lon, lat, 2000, ['2017', '2025'] as unknown as [number, number]],
     ]
     for (const args of bad) await expect(aefFiles(...args, f), args.join()).rejects.toThrow(RangeError)
     expect(f).not.toHaveBeenCalled()
@@ -133,6 +135,18 @@ describe('aefFiles', () => {
     await expect(pending).rejects.toBe(ctl.signal.reason)
     expect(ctl.signal.reason.name).toBe('AbortError')
     await expect(lookup(AIRPORT, YEARS, hang, ctl.signal)).rejects.toBe(ctl.signal.reason) // already aborted at the call
+  })
+
+  it('lets an abort win over any answer, from a fetch that ignores the signal too', async () => {
+    const ctl = new AbortController()
+    ctl.abort(new Error('the outline moved'))
+    const notFound = vi.fn(async () => new Response('', { status: 404 }))
+    const down = vi.fn(async () => {
+      throw new TypeError('Failed to fetch')
+    })
+    // The airport's answer, NOT_COVERED, and OFFLINE: none of them is returned after the cancel.
+    for (const f of [serve(), notFound, down])
+      await expect(lookup(AIRPORT, YEARS, f, ctl.signal)).rejects.toBe(ctl.signal.reason)
   })
 
   it('reads the committed zone files: the airport and the sea give the same answers there', async () => {

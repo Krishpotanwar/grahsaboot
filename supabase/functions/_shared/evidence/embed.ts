@@ -65,8 +65,9 @@ export interface EmbedChange {
 /**
  * Compares two years of one grid `width` pixels across, `bands` bands deep, pixel after pixel and band after band (what
  * `Cog.readInt8` returns when every band is asked for). Throws SIZE_MISMATCH unless both are one size and hold whole rows.
- * `inside` is the outline, one byte a pixel (1 = inside) and as long as the grid, else SIZE_MISMATCH: outside it a pixel is neither
- * flagged nor counted in `valid` or `noData`, and patches are opened on what lies inside; left out, the whole grid is the place.
+ * `inside` is the outline, one byte a pixel (any non-zero byte is inside) in the same read order as the arrays (row 0 is the south
+ * row) and as long as the grid, else SIZE_MISMATCH: outside it a pixel is neither flagged nor counted in `valid` or `noData`, and
+ * patches are opened on what lies inside; left out, the whole grid is the place.
  * aef-change-v1 is defined for 10 m pixels (level 0) only: its 30-pixel minimum is 0.3 ha at no other pixel size.
  */
 export function embedChange(

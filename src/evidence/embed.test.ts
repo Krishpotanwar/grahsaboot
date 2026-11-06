@@ -231,7 +231,11 @@ describe('embedChange: inside an outline', () => {
   })
   it('counts everything when the outline is the whole grid, and nothing when it is empty', () => {
     const [a, b] = pair(rect(5, 5, 6, 6))
-    expect(embedChange(a, b, W, 2, EMBED_CUT, new Uint8Array(W * W).fill(1))).toEqual(embedChange(a, b, W, 2))
+    const ones = embedChange(a, b, W, 2, EMBED_CUT, new Uint8Array(W * W).fill(1))
+    expect(ones).toEqual(embedChange(a, b, W, 2))
+    // any non-zero byte is inside, not only 1
+    for (const v of [2, 255])
+      expect(embedChange(a, b, W, 2, EMBED_CUT, new Uint8Array(W * W).fill(v))).toEqual(ones)
     const none = embedChange(a, b, W, 2, EMBED_CUT, new Uint8Array(W * W))
     expect([none.changed, none.valid, none.noData, sum(none.patches)]).toEqual([0, 0, 0, 0])
   })
