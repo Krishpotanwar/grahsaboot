@@ -36,6 +36,9 @@ function download(name: string, type: string, body: string) {
  */
 export const MEASURE_DEADLINE_MS = 10_000
 
+/** How long the "Prepared by" field must rest before the page is built again with its text. */
+const PREPARED_BY_PAUSE_MS = 250
+
 export interface MeasureInput {
   makeClient: () => ImageryClient
   aoi: AoiInput
@@ -102,6 +105,14 @@ export default function Report({ id }: { id: string }) {
   const { inv, error } = useInvestigation(id)
   const [theme] = useTheme()
   const [preparedBy, setPreparedBy] = useState('')
+  // The page is built again when the typing pauses, not on every key: each key gave the frame a new page, photos and all, and WebKit
+  // drops the last of a quick run of such loads, so the preview stayed a key behind the field. Download and Print wait for the catch-up.
+  const [builtBy, setBuiltBy] = useState('')
+  useEffect(() => {
+    const t = setTimeout(() => setBuiltBy(preparedBy), PREPARED_BY_PAUSE_MS)
+    return () => clearTimeout(t)
+  }, [preparedBy])
+  const caughtUp = builtBy === preparedBy
   const frame = useRef<HTMLIFrameElement>(null)
   // Only the pinned days are searched (never the range), and nothing at all until there is a pair to build the report from.
   const before = inv?.before ?? null
@@ -207,11 +218,11 @@ export default function Report({ id }: { id: string }) {
             change: measured?.change,
             provenance,
             theme,
-            preparedBy,
+            preparedBy: builtBy,
             generatedAt: new Date(provenance.generatedAt),
           })
         : null,
-    [provenance, pair, summary, grid, images, state.entries, measured, theme, preparedBy],
+    [provenance, pair, summary, grid, images, state.entries, measured, theme, builtBy],
   )
 
   if (inv === undefined) return <Skeleton className="m-6 h-64" />
@@ -277,7 +288,10 @@ export default function Report({ id }: { id: string }) {
           onChange={(e) => setPreparedBy(e.target.value)}
         />
         <div className="flex flex-wrap gap-2">
-          <Button disabled={!html} onClick={() => html && download(`${slug}.html`, 'text/html', html)}>
+          <Button
+            disabled={!html || !caughtUp}
+            onClick={() => html && download(`${slug}.html`, 'text/html', html)}
+          >
             {flow.report.download}
           </Button>
           <Button
@@ -289,7 +303,11 @@ export default function Report({ id }: { id: string }) {
           >
             {flow.report.provenance}
           </Button>
-          <Button variant="primary" disabled={!html} onClick={() => frame.current?.contentWindow?.print()}>
+          <Button
+            variant="primary"
+            disabled={!html || !caughtUp}
+            onClick={() => frame.current?.contentWindow?.print()}
+          >
             {flow.report.print}
           </Button>
         </div>

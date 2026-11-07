@@ -138,6 +138,29 @@ test('typing in Prepared by builds the page again but never the pictures', async
   expect(html).toContain(`${flow.report.preparedByLabel}: Field team, Panvel`)
 })
 
+// Every key used to give the frame a new page, photos and all, and WebKit drops the last of a quick run of such loads (the preview
+// stayed a key behind the field, and Print would have printed it so): the page is built when the typing pauses.
+test('typing in Prepared by gives the frame a new page once the typing pauses, not once per key', async ({
+  page,
+}) => {
+  await page.addInitScript(() => {
+    const w = window as unknown as { __pages: number }
+    w.__pages = 0
+    new MutationObserver((records) => {
+      for (const r of records) if (r.attributeName === 'srcdoc') w.__pages++
+    }).observe(document, { attributes: true, attributeFilter: ['srcdoc'], subtree: true })
+  })
+  await openFixtureSite(page)
+  await openReport(page)
+  const pages = () => page.evaluate(() => (window as unknown as { __pages: number }).__pages)
+  const before = await pages()
+  await page.getByLabel(flow.report.preparedBy).pressSequentially('Field team, Panvel')
+  await expect(
+    reportFrame(page).getByText(`${flow.report.preparedByLabel}: Field team, Panvel`),
+  ).toBeVisible()
+  expect((await pages()) - before).toBeLessThanOrEqual(3)
+})
+
 test('every pinned date is in the table and the provenance, and only those days are searched', async ({
   page,
 }) => {
