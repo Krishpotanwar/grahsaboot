@@ -85,8 +85,8 @@ export const GALLERY_FRAMES: Record<string, GalleryFrame[]> = {
   'pavagada-solar-park': [
     {
       date: '2018-02-23',
-      sceneId: 'S2B_43PGR_20180223_0_L2A',
-      file: 'pavagada-solar-park/2018-02-23.19d82409.webp',
+      sceneId: 'S2B_43PGR_20180223_1_L2A',
+      file: 'pavagada-solar-park/2018-02-23.7f75e45e.webp',
       width: 364,
       height: 364,
     },
@@ -181,15 +181,15 @@ export const GALLERY_FRAMES: Record<string, GalleryFrame[]> = {
   'fagradalsfjall-lava-2021': [
     {
       date: '2020-09-04',
-      sceneId: 'S2B_27VVL_20200904_0_L2A',
-      file: 'fagradalsfjall-lava-2021/2020-09-04.18bda86e.webp',
+      sceneId: 'S2B_27VVL_20200904_1_L2A',
+      file: 'fagradalsfjall-lava-2021/2020-09-04.bed90347.webp',
       width: 382,
       height: 382,
     },
     {
       date: '2021-10-31',
-      sceneId: 'S2A_27VVL_20211031_0_L2A',
-      file: 'fagradalsfjall-lava-2021/2021-10-31.b4efcc01.webp',
+      sceneId: 'S2A_27VVL_20211031_1_L2A',
+      file: 'fagradalsfjall-lava-2021/2021-10-31.7e1cf5bb.webp',
       width: 382,
       height: 382,
     },
