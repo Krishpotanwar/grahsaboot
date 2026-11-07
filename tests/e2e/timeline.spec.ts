@@ -93,6 +93,30 @@ test('Details lists the four class shares of the date on show', async ({ page })
   expect(valid! + obstructed!).toBeGreaterThanOrEqual(99)
 })
 
+// The browser sends the toggle event as a task of its own, and a key press can be handled ahead of it: Details must still be open on
+// the next date, so it is the click that records it, not the event.
+test('Details stays open when the date changes in the same moment it was opened', async ({ page }) => {
+  await openFixtureSite(page)
+  await stepBack(page, 0)
+  const summary = aside(page).locator('summary', { hasText: copy.common.details })
+  const [summaryEl, rangeEl] = await Promise.all([summary.elementHandle(), slider(page).elementHandle()])
+  await page.evaluate(
+    ([s, r]) => {
+      // One task: the click opens the block and the date moves on, before any toggle event can be sent.
+      ;(s as HTMLElement).click()
+      const range = r as HTMLInputElement
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(
+        range,
+        String(Number(range.value) - 1),
+      )
+      range.dispatchEvent(new Event('input', { bubbles: true }))
+    },
+    [summaryEl, rangeEl],
+  )
+  await expect(slider(page)).toHaveAttribute('aria-valuetext', /^15 Jun 2025/)
+  await expect(summary.locator('..')).toHaveJSProperty('open', true)
+})
+
 test('a failed check is not shown as Loading, and Try again checks the date', async ({ page }) => {
   const scl = '**/cog/2025-06-15/SCL.tif'
   await page.route(scl, (r) => r.fulfill({ status: 500, headers: CORS, body: 'unavailable' }))

@@ -293,7 +293,14 @@ export function Timeline({
                   )}
                   {q ? (
                     <details open={open} onToggle={(e) => setOpen(e.currentTarget.open)}>
-                      <summary className="cursor-pointer py-3 text-sm font-medium">
+                      {/* The click opens and closes it, not the browser: the toggle event comes as a task of its own, and a quick key press can be handled ahead of it, which loses the choice with the row. */}
+                      <summary
+                        onClick={(e) => {
+                          e.preventDefault()
+                          setOpen((o) => !o)
+                        }}
+                        className="cursor-pointer py-3 text-sm font-medium"
+                      >
                         {copy.common.details}
                       </summary>
                       <dl className="grid grid-cols-[1fr_auto] gap-x-4 gap-y-1 text-sm">
