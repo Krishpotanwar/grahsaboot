@@ -3,8 +3,12 @@ import AxeBuilder from '@axe-core/playwright'
 import { expect, test, type Download, type Page } from '@playwright/test'
 import { copy } from '../../src/ui/copy.ts'
 import { flow } from '../../src/ui/copy-flow.ts'
+import { itemId } from '../fixtures/scene.ts'
 import {
+  editStored,
   manyPasses,
+  NEWER_10_JAN,
+  newerVersion,
   openClaim,
   openFixtureRoad,
   openFixtureSite,
@@ -184,6 +188,56 @@ test('every pinned date is in the table and the provenance, and only those days 
   // The table shows the frame's hash where the frame is loaded, the quality window's where it is not.
   const shown = await rows.locator('td:last-child').allTextContents()
   expect(shown).toEqual([1, 2, 4, 6].map((i) => prov.frames[i].sha256))
+})
+
+test('the report of a saved investigation is made from the version of the capture it verified, so its checks still apply', async ({
+  page,
+}) => {
+  type Frame = {
+    date: string
+    asset: string
+    level: number
+    itemId: string
+    sha256: string
+    verification: { status: string } | null
+  }
+  const provenance = async () =>
+    JSON.parse(await fileOf(await download(page, flow.report.provenance))).frames as Frame[]
+  const ready = () =>
+    expect(reportFrame(page).locator('p', { hasText: CREDIT })).toBeVisible({ timeout: 30_000 })
+  await newerVersion(page) // the search also returns a later processing version of 10 Jan, which a plain search opens
+  const id = await openThenEdit(page, PAIR)
+  await page.goto(`/i/${id}/report?tier=0`)
+  await ready()
+  const plain = (await provenance()).filter((f) => f.date === '2025-01-10')
+  expect(plain.map((f) => f.itemId)).toEqual([NEWER_10_JAN, NEWER_10_JAN])
+
+  // The server checked the fixture's own version of 10 Jan: a record per frame, with the hashes this report holds (same files).
+  const records = Object.fromEntries(
+    plain.map((f) => [
+      `${f.date}:${f.asset}:${f.level}`,
+      {
+        status: 'verified',
+        verifiedAt: '2026-10-05T10:00:00.000Z',
+        frameId: `frame-${f.asset}${f.level}`,
+        serverSha256: f.sha256,
+        clientSha256: f.sha256,
+        itemId: itemId('2025-01-10'),
+      },
+    ]),
+  )
+  await page.goto('/?tier=0')
+  await editStored(page, id, { verification: records })
+  await page.goto(`/i/${id}/report?tier=0`)
+  await ready()
+  const frames = await provenance()
+  expect(
+    frames.filter((f) => f.date === '2025-01-10').map((f) => [f.itemId, f.verification?.status]),
+  ).toEqual([
+    [itemId('2025-01-10'), 'verified'],
+    [itemId('2025-01-10'), 'verified'],
+  ])
+  expect(frames.filter((f) => f.date === '2025-12-20').map((f) => f.verification)).toEqual([null, null])
 })
 
 test('the report waits for the previews of every usable pinned date, also past the 12 that load by themselves', async ({

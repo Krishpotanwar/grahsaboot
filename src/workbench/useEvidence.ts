@@ -11,9 +11,9 @@ import {
 } from '../geo/aoi.ts'
 import type { Investigation } from '../data/investigation.ts'
 import { searchSentinel2 } from '../stac/search.ts'
-import { selectPerDate } from '../stac/select.ts'
 import { createImageryClient } from '../workers/imagery-client.ts'
 import { createRunner, type EvidenceState } from './runner.ts'
+import { selectVerified } from './selectVerified.ts'
 
 const vertices = (aoi: AoiInput): LonLat[] =>
   aoi.kind === 'site' ? aoi.geometry.coordinates[0]! : aoi.geometry.coordinates
@@ -62,7 +62,7 @@ export function useEvidence(
     const r = createRunner(
       {
         search: (a) => searchSentinel2({ ...a, bbox: coarsenBbox(a.bbox) }),
-        select: selectPerDate,
+        select: selectVerified(inv),
         quality: (q, s) => client.quality(q, s),
         frame: (f, s) => client.frame(f, s),
       },

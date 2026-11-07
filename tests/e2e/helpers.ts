@@ -147,6 +147,35 @@ export async function manyPasses(page: Page, extra: number, hold = false) {
   }
 }
 
+/** The id of the newer processing version of the 10 Jan capture that `newerVersion` adds beside the fixture's own `_0_`. */
+export const NEWER_10_JAN = 'S2B_44QKJ_20250110_1_L2A'
+
+/**
+ * The fixture's search also answers with a newer processing version of the 10 Jan capture: the same satellite, tile and day, a
+ * later baseline, the same files. A plain search now opens it, so only a saved investigation that verified the fixture's own
+ * version can keep that one. Like the fixture server, a search gets it only when its window holds the day.
+ */
+export async function newerVersion(page: Page) {
+  await page.route('**/stac/search', async (route) => {
+    const body = await (await route.fetch()).json()
+    const [from = '', to = ''] = ((route.request().postDataJSON()?.datetime as string) ?? '').split('/')
+    const day = FIXTURE_DATES[0]!
+    if (`${day.date}T05:30:00Z` >= from && `${day.date}T05:30:00Z` <= to) {
+      const item = fixtureItem(new URL(route.request().url()).origin, day)
+      body.features.push({
+        ...item,
+        id: NEWER_10_JAN,
+        properties: { ...item.properties, 's2:processing_baseline': '05.12' },
+      })
+    }
+    await route.fulfill({
+      status: 200,
+      headers: { ...CORS, 'content-type': 'application/geo+json' },
+      json: body,
+    })
+  })
+}
+
 /** The claim's region with its disclosure open (it starts closed until there is a claim): its fields are only there to type in once open. */
 export async function openClaim(page: Page) {
   const claim = page.getByRole('region', { name: flow.claim.title })

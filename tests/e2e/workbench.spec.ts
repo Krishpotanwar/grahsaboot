@@ -4,6 +4,8 @@ import { copy } from '../../src/ui/copy.ts'
 import { flow } from '../../src/ui/copy-flow.ts'
 import { itemId } from '../fixtures/scene.ts'
 import {
+  NEWER_10_JAN,
+  newerVersion,
   openClaim,
   openFixtureRoad,
   openFixtureSite,
@@ -141,6 +143,30 @@ test('each photo caption names its source item and says it is not saved', async 
     await expect(id).toHaveAttribute('title', itemId(date))
     await expect(page.locator('p', { has: id })).toContainText(flow.workbench.notSaved)
   }
+})
+
+test('a saved investigation reopens on the version of the capture it verified, not on a newer one', async ({
+  page,
+}) => {
+  await newerVersion(page) // the search now also returns a later processing version of 10 Jan, which a plain search opens
+  const checked = {
+    status: 'mismatch', // always shown for its item, so the test needs no hash
+    verifiedAt: '2026-10-05T10:00:00.000Z',
+    frameId: 'frame-1',
+    serverSha256: 'e'.repeat(64),
+    clientSha256: 'a'.repeat(64),
+    itemId: itemId('2025-01-10'),
+  }
+  const id = await openThenEdit(page, { verification: { '2025-01-10:visual:0': checked } })
+  await page.goto(`/i/${id}?tier=0`)
+  await waitForPhotos(page)
+  const before = page.getByText(itemId('2025-01-10'), { exact: true })
+  await expect(before).toBeVisible()
+  await expect(page.locator('p', { has: before })).toContainText(flow.workbench.mismatchBadge)
+  await expect(page.getByText(NEWER_10_JAN, { exact: true })).toHaveCount(0)
+  // The date it recorded nothing for has no such memory: its caption is the plain one.
+  const after = page.getByText(itemId('2025-12-20'), { exact: true })
+  await expect(page.locator('p', { has: after })).toContainText(flow.workbench.notSaved)
 })
 
 test('the outline is drawn dashed on the photos and can be switched off', async ({ page }) => {
