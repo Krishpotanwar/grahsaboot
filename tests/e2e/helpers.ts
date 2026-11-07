@@ -1,4 +1,4 @@
-import { expect, type Page } from '@playwright/test'
+import { expect, type Locator, type Page } from '@playwright/test'
 import { copy } from '../../src/ui/copy.ts'
 import { flow } from '../../src/ui/copy-flow.ts'
 import { FIXTURE_DATES, fixtureItem } from '../fixtures/scene.ts'
@@ -18,6 +18,17 @@ export const tabKey = (page: Page): 'Alt+Tab' | 'Tab' =>
   process.platform === 'darwin' && page.context().browser()?.browserType().name() === 'webkit'
     ? 'Alt+Tab'
     : 'Tab'
+
+/**
+ * `fill` that checks the text is in the field and types it again if it is not. WebKit can leave a field empty when the fill lands in the
+ * frame a lazy screen mounts (one run in about 400: the trace showed the same input, still empty, and the press after it searched for
+ * nothing). Use it where the next step depends on the text, so that cause is not read as a bug of the screen.
+ */
+export const fillKept = (field: Locator, text: string) =>
+  expect(async () => {
+    await field.fill(text)
+    await expect(field).toHaveValue(text, { timeout: 1_000 })
+  }).toPass({ timeout: 10_000 })
 
 async function openCoordsForm(page: Page) {
   const details = page.locator('details', { hasText: flow.outline.byCoords })

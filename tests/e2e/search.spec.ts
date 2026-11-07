@@ -1,7 +1,7 @@
 import AxeBuilder from '@axe-core/playwright'
 import { expect, test, type Page } from '@playwright/test'
 import { copy } from '../../src/ui/copy.ts'
-import { CORS } from './helpers.ts'
+import { CORS, fillKept } from './helpers.ts'
 
 // WCAG 2.4.3: the pressed result or fix button unmounts, so a mouse or keyboard user gets focus back in the input. A touch screen does not: focusing a text field there reopens the on-screen keyboard over the map.
 const checkFocusAfterPick = (page: Page, isMobile: boolean) =>
@@ -53,7 +53,7 @@ test('the Search button keeps keyboard focus while a search runs', async ({ page
     await route.continue()
   })
   await page.goto('/?tier=0')
-  await page.getByLabel(copy.search.label).fill('Nagpur')
+  await fillKept(page.getByLabel(copy.search.label), 'Nagpur')
   const search = page.getByRole('button', { name: copy.search.submit })
   await search.focus()
   await page.keyboard.press('Enter')
@@ -92,7 +92,7 @@ test('a place search that never answers ends in the failed line after 10 s and f
   let asked = 0
   await page.route(NOMINATIM, () => void asked++) // accepted, never answered
   await page.goto('/?tier=0')
-  await page.getByLabel(copy.search.label).fill('Nagpur')
+  await fillKept(page.getByLabel(copy.search.label), 'Nagpur')
   const search = page.getByRole('button', { name: copy.search.submit })
   await search.click()
   await expect(search).toHaveAttribute('aria-disabled', 'true')
@@ -110,7 +110,7 @@ test('pasted coordinates still work while a place search is pending', async ({ p
   await page.goto('/?tier=0')
   const input = page.getByLabel(copy.search.label)
   const search = page.getByRole('button', { name: copy.search.submit })
-  await input.fill('Nagpur')
+  await fillKept(input, 'Nagpur')
   await search.click()
   await expect(search).toHaveAttribute('aria-disabled', 'true')
   await input.fill('21.1458, 79.0882')
@@ -131,7 +131,7 @@ test('a search still pending when coordinates are picked is ended there and does
   await page.goto('/?tier=0')
   const input = page.getByLabel(copy.search.label)
   const search = page.getByRole('button', { name: copy.search.submit })
-  await input.fill('Nagpur')
+  await fillKept(input, 'Nagpur')
   await search.click()
   await expect(search).toHaveAttribute('aria-disabled', 'true')
   const ended = page.waitForEvent('requestfailed', {
