@@ -159,9 +159,10 @@ test('terrain attribution shows at tier 3 and not at tier 2', async ({ page }) =
   await expect(page.locator('.maplibregl-ctrl-attrib')).toContainText(copy.attribution.terrain)
 })
 
-// The Blue Marble covers the basemap labels (the approved mockup has none) until it fades out; the daily Earth and the two shades of
-// the night side lie on it, and the satellite layers stay above all of them, also after a style reload.
-test('the Blue Marble draws over the basemap labels, the daily Earth and the night shade on it, the satellite layers over all', async ({
+// The Blue Marble covers the basemap labels (the approved mockup has none) until it fades out; its polar caps, the daily Earth and the two
+// shades of the night side lie on it (the caps under the picture, so the shades darken them), and the satellite layers stay above all of
+// them, also after a style reload.
+test('the Blue Marble draws over the basemap labels, the polar caps, the daily Earth and the night shade on it, the satellite layers over all', async ({
   page,
 }) => {
   await page.goto('/?tier=2')
@@ -176,7 +177,16 @@ test('the Blue Marble draws over the basemap labels, the daily Earth and the nig
           .layers.map((l: any) => l.id)
           .filter((id: string) => id === 'labels' || id.startsWith('gs-')) as string[],
     )
-  const want = ['labels', 'gs-gibs', 'gs-today', 'gs-dusk', 'gs-night', 'gs-sat-swath', 'gs-sat-track']
+  const want = [
+    'labels',
+    'gs-gibs',
+    'gs-caps',
+    'gs-today',
+    'gs-dusk',
+    'gs-night',
+    'gs-sat-swath',
+    'gs-sat-track',
+  ]
   await page.waitForFunction(() => !!(window as any).__gs?.map?.getLayer('gs-sat-track'))
   expect(await order()).toEqual(want)
   // A label near the horizon pokes out past the globe's edge, where no raster can cover it, so basemap labels only start at z5.

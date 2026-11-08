@@ -9,7 +9,7 @@ import { removeContextLayer, setContextLayer } from './contextLayer.ts'
 import { applyBaseLayers } from './createMap.ts'
 import { NIGHT } from './readable.ts'
 import type { Tier } from './tier.ts'
-import { nightShade, pageDaily } from './today.ts'
+import { nightShade, pageDaily, polarCaps } from './today.ts'
 
 // The two OpenFreeMap styles as they were on 2026-10-18 (vendored, see readable.test.ts).
 interface StyleLayer {
@@ -171,9 +171,9 @@ for (const theme of ['dark', 'light'] as const) {
         const at = ids.indexOf('gs-context')
         expect(ids.indexOf('gs-building-outline')).toBeGreaterThan(at)
         if (tier === 3) expect(ids.indexOf('gs-buildings')).toBeGreaterThan(at)
-        // The Blue Marble, the daily Earth and the two shades stay where applyBaseLayers put them, on top: all four are
-        // transparent from z6 and the picture is for a view of at most 12 km
-        expect(ids.slice(-4)).toEqual(['gs-gibs', 'gs-today', 'gs-dusk', 'gs-night'])
+        // The Blue Marble, its polar caps, the daily Earth and the two shades stay where applyBaseLayers put them, on top: all five
+        // are transparent from z6 and the picture is for a view of at most 12 km
+        expect(ids.slice(-5)).toEqual(['gs-gibs', 'gs-caps', 'gs-today', 'gs-dusk', 'gs-night'])
       })
 
       it('moves nothing of the style but its labels: roads, fills and the rest keep their order', () => {
@@ -307,7 +307,7 @@ describe('setContextLayer, the pixels', () => {
 
 describe('applyBaseLayers, the daily Earth and the night side', () => {
   const NOW = new Date('2026-11-03T06:00:00Z')
-  const PICTURES = ['gs-today', 'gs-dusk', 'gs-night']
+  const PICTURES = ['gs-caps', 'gs-today', 'gs-dusk', 'gs-night']
   beforeEach(() => void vi.useFakeTimers({ toFake: ['Date'], now: NOW }))
   afterEach(() => void vi.useRealTimers())
   const build = (tier: Tier, theme: Theme = 'dark') => {
@@ -315,14 +315,30 @@ describe('applyBaseLayers, the daily Earth and the night side', () => {
     applyBaseLayers(m.map, tier, theme)
     return m
   }
-  const fade = (max: number) => ['interpolate', ['linear'], ['zoom'], 0, max, 4, max, 6, 0]
+  const fade = (max: number | unknown[]) => ['interpolate', ['linear'], ['zoom'], 0, max, 4, max, 6, 0]
 
   it.each([2, 3] as const)(
-    'puts the daily Earth and the two shades on the Blue Marble at tier %i',
+    'puts the polar caps, the daily Earth and the two shades on the Blue Marble at tier %i, the caps under the picture so the shades darken them',
     (tier) => {
-      expect(build(tier).ids().slice(-4)).toEqual(['gs-gibs', ...PICTURES])
+      expect(build(tier).ids().slice(-5)).toEqual(['gs-gibs', ...PICTURES])
     },
   )
+
+  it("covers the fan MapLibre draws at each pole with two flat caps, each polygon at its own opacity, on the Blue Marble's curve", () => {
+    const m = build(2)
+    expect(m.sources.get('gs-caps')!.spec).toEqual({ type: 'geojson', data: polarCaps() })
+    expect(m.specs.get('gs-caps')).toEqual({
+      id: 'gs-caps',
+      type: 'fill',
+      source: 'gs-caps',
+      maxzoom: 6, // hidden where its opacity is 0, like the picture
+      paint: {
+        'fill-color': ['get', 'color'],
+        'fill-opacity': fade(['get', 'a']),
+        'fill-antialias': false,
+      },
+    })
+  })
 
   it('adds none of them to a flat map (tier 1), which has no night side to show', () => {
     const m = build(1)

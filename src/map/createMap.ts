@@ -16,7 +16,7 @@ import { copy } from '../ui/copy.ts'
 import type { Theme } from '../ui/theme.ts'
 import { applyReadable, EXTRUSION, NIGHT } from './readable.ts'
 import type { Tier } from './tier.ts'
-import { clearNoData, GLOBE_END, nightShade, pageDaily } from './today.ts'
+import { clearNoData, feather, GLOBE_END, nightShade, pageDaily, polarCaps } from './today.ts'
 
 setWorkerUrl(workerUrl)
 
@@ -26,7 +26,8 @@ export const DAILY_PROTOCOL = 'gs-daily'
 let scratch: CanvasRenderingContext2D | undefined
 /**
  * NASA draws black where a day has no picture (the polar night, the strip of a missing orbit). A daily tile is NASA's own JPEG, fetched as MapLibre
- * would, with that black made transparent (clearNoData, src/map/today.ts) so the Blue Marble under it shows there. A bad answer is thrown as
+ * would, with that black made transparent (clearNoData, src/map/today.ts) so the Blue Marble under it shows there, and the edge of what is left
+ * eased over a few pixels (feather) so the two pictures blend instead of meeting at a hard line. A bad answer is thrown as
  * MapLibre's own AJAXError: it passes a 404 over in silence (the parent tile shows through) and raises an error event for anything else.
  * shortcut: a browser that alters the pixels a canvas gives back (Tor Browser, Firefox's fingerprinting protection) draws the tile from the altered ones; not checked for.
  */
@@ -47,7 +48,7 @@ export const loadDailyTile: AddProtocolAction = async ({ url, headers }, abort) 
     photo.close()
   }
   const { data } = scratch.getImageData(0, 0, width, height)
-  return { data: await createImageBitmap(new ImageData(clearNoData(data), width, height)) }
+  return { data: await createImageBitmap(new ImageData(feather(clearNoData(data), width), width, height)) }
 }
 addProtocol(DAILY_PROTOCOL, loadDailyTile)
 
@@ -60,7 +61,17 @@ const SHADES = [
 const SHADE_REFRESH_MS = 300_000
 
 /** `max` while the globe shows, nothing at `GLOBE_END`: the Blue Marble's curve, which every globe layer shares. */
-const globeFade = (max: number): Expr => ['interpolate', ['linear'], ['zoom'], 0, max, 4, max, GLOBE_END, 0]
+const globeFade = (max: number | Expr): Expr => [
+  'interpolate',
+  ['linear'],
+  ['zoom'],
+  0,
+  max,
+  4,
+  max,
+  GLOBE_END,
+  0,
+]
 
 export const styleUrl = (theme: Theme) => (theme === 'dark' ? config.styleDark : config.styleLight)
 
@@ -157,11 +168,27 @@ export function setContextCredit(map: MlMap, on: boolean, year?: number): void {
 }
 
 /**
- * The real Earth of the latest finished day (src/map/today.ts) on the Blue Marble, which stays under it: a day with no picture shows through, and so does the
- * black NASA draws where it has none (loadDailyTile). Then the night side over both, in two bands. The shades fade out with the picture, so the satellite
- * photo of a place is never darkened. Idempotent.
+ * The two polar caps on the Blue Marble (src/map/today.ts, polarCaps): MapLibre fills each pole with a fan of triangles, and the caps are flat colour over
+ * it. Then the real Earth of the latest finished day (src/map/today.ts) over them, on the Blue Marble, which stays under it: a day with no picture shows
+ * through, and so does the black NASA draws where it has none (loadDailyTile), at an edge eased over a few pixels. Then the night side over all of it, in two
+ * bands, so the caps darken with the rest of the night side. The caps and the shades fade out with the picture, so the satellite photo of a place is never
+ * darkened. Idempotent.
  */
 function addEarthToday(map: MlMap, theme: Theme) {
+  // A polygon is filled on to the pole when it reaches MapLibre's last tile row, in one colour: a stack of them, each with its own opacity, is the soft rim.
+  if (!map.getSource('gs-caps')) map.addSource('gs-caps', { type: 'geojson', data: polarCaps() })
+  if (!map.getLayer('gs-caps'))
+    map.addLayer({
+      id: 'gs-caps',
+      type: 'fill',
+      source: 'gs-caps',
+      maxzoom: GLOBE_END,
+      paint: {
+        'fill-color': ['get', 'color'],
+        'fill-opacity': globeFade(['get', 'a']),
+        'fill-antialias': false,
+      },
+    })
   if (!map.getSource('gs-today'))
     map.addSource('gs-today', {
       type: 'raster',

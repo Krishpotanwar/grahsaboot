@@ -1,5 +1,15 @@
 import { describe, expect, it } from 'vitest'
-import { clearNoData, dailyEarth, NODATA_MAX, nightShade, pageDaily } from './today.ts'
+import {
+  CAP_COLOR,
+  clearNoData,
+  dailyEarth,
+  FEATHER,
+  feather,
+  NODATA_MAX,
+  nightShade,
+  pageDaily,
+  polarCaps,
+} from './today.ts'
 
 type Shade = ReturnType<typeof nightShade>
 
@@ -119,5 +129,184 @@ describe('the no-data black of the daily Earth', () => {
     expect(out).not.toBe(tile)
     expect(Array.from(tile)).toEqual([0, 0, 0, 255, 10, 20, 38, 255])
     expect(Array.from(out)).toEqual([0, 0, 0, 0, 10, 20, 38, 255])
+  })
+})
+
+// clearNoData leaves every pixel at alpha 0 or 255, and the edge between the picture and the Blue Marble under it is then a hard, jagged line.
+// feather eases the alpha up from 0 at a region with no picture over FEATHER pixels, so that edge is soft.
+describe('the soft edge of the daily Earth', () => {
+  const PICTURE = [200, 180, 160]
+  const GONE = 24
+  /** `rows` rows of `width` pixels: the first `gone` columns transparent (as clearNoData leaves them), the rest opaque picture. */
+  const tile = (width: number, rows: number, gone: number) =>
+    Uint8ClampedArray.from(
+      Array.from({ length: width * rows }, (_, i) =>
+        i % width < gone ? [0, 0, 0, 0] : [...PICTURE, 255],
+      ).flat(),
+    )
+  const alphas = (out: Uint8ClampedArray, width: number, row: number) =>
+    Array.from({ length: width }, (_, x) => out[(row * width + x) * 4 + 3]!)
+
+  it('eases the alpha up from 0 at the edge to 255 over FEATHER pixels, and no further', () => {
+    const a = alphas(feather(tile(64, 9, GONE), 64), 64, 4)
+    expect(a.slice(0, GONE)).toEqual(Array(GONE).fill(0))
+    expect(a[GONE]).toBeGreaterThan(0)
+    expect(a[GONE]).toBeLessThan(255)
+    for (let x = GONE + 1; x < 64; x++) expect(a[x], `x ${x}`).toBeGreaterThanOrEqual(a[x - 1]!)
+    expect(a[GONE + FEATHER]).toBe(255)
+    expect(a.slice(GONE + FEATHER)).toEqual(Array(64 - GONE - FEATHER).fill(255))
+  })
+
+  it('changes only the alpha: every pixel keeps its colour, and what clearNoData cleared stays clear', () => {
+    const input = tile(64, 9, GONE)
+    const out = feather(input, 64)
+    for (let i = 0; i < input.length; i += 4) {
+      expect(Array.from(out.subarray(i, i + 3)), `pixel ${i / 4}`).toEqual(
+        Array.from(input.subarray(i, i + 3)),
+      )
+      if (input[i + 3] === 0) expect(out[i + 3]).toBe(0)
+    }
+  })
+
+  it('eases the edge on every side: a picture seen through a hole, a tile edge and a corner', () => {
+    const w = 40
+    const px = Uint8ClampedArray.from(
+      Array.from({ length: w * w }, (_, i) => {
+        const [x, y] = [i % w, Math.floor(i / w)]
+        const hole = x >= 15 && x < 25 && y >= 15 && y < 25
+        return hole ? [0, 0, 0, 0] : [...PICTURE, 255]
+      }).flat(),
+    )
+    const a = (x: number, y: number) => feather(px, w)[(y * w + x) * 4 + 3]!
+    for (const [x, y] of [
+      [26, 20], // right of the hole
+      [14, 20], // left
+      [20, 26], // under
+      [20, 14], // over
+    ] as const) {
+      expect(a(x, y), `${x},${y}`).toBeGreaterThan(0)
+      expect(a(x, y), `${x},${y}`).toBeLessThan(255)
+    }
+    expect(a(0, 0)).toBe(255) // far from the hole, at a corner of the tile
+  })
+
+  it('makes no halo round a lone speck of no-data, as the darkest water makes: only a region has a soft edge', () => {
+    const input = tile(9, 9, 0)
+    input.fill(0, (4 * 9 + 4) * 4, (4 * 9 + 4) * 4 + 4) // one transparent pixel in the middle
+    expect(Array.from(feather(input, 9))).toEqual(Array.from(input))
+  })
+
+  it('leaves a tile with no no-data in it alone, and a tile with no picture in it clear', () => {
+    const full = tile(16, 4, 0)
+    expect(Array.from(feather(full, 16))).toEqual(Array.from(full))
+    const none = tile(16, 4, 16)
+    expect(Array.from(feather(none, 16))).toEqual(Array(16 * 4 * 4).fill(0))
+  })
+
+  it('returns a new array and leaves the one it was given alone', () => {
+    const input = tile(64, 9, GONE)
+    const before = Array.from(input)
+    const out = feather(input, 64)
+    expect(out).not.toBe(input)
+    expect(Array.from(input)).toEqual(before)
+  })
+
+  it('throws for a width that does not divide the pixels into rows, and changes nothing', () => {
+    expect(() => feather(new Uint8ClampedArray(4 * 10), 3)).toThrow(RangeError)
+  })
+})
+
+// The poles are drawn by MapLibre as a fan of triangles, each the colour of the tile's edge row above it (the Blue Marble's, the daily Earth's when
+// it has a picture there). polarCaps are two flat caps over the Blue Marble's, each stacked so its colour fades out below the last tile row.
+describe('the polar caps', () => {
+  type Cap = ReturnType<typeof polarCaps>['features'][number]
+  const ring = (f: Cap) => f.geometry.coordinates[0]!
+  const isNorth = (f: Cap) => f.properties!.color === CAP_COLOR.north
+  const stacks = () => {
+    const caps = polarCaps().features
+    return { caps, north: caps.filter(isNorth), south: caps.filter((f) => !isNorth(f)) }
+  }
+  /** The polygon's latitudes, as degrees from the equator towards its own pole. */
+  const lats = (f: Cap) => ring(f).map(([, y]) => (isNorth(f) ? y! : -y!))
+
+  it('is a stack of six polygons for each pole, and the two caps are the Blue Marble ocean and the Antarctic ice', () => {
+    const { caps, north, south } = stacks()
+    expect([north.length, south.length, caps.length]).toEqual([6, 6, 12])
+    expect(CAP_COLOR).toEqual({ north: '#0e244e', south: '#e8e9ea' })
+  })
+
+  it('spans every longitude, from under the last row of the tile grid up to the pole, and stays above all land', () => {
+    for (const f of stacks().caps) {
+      const r = ring(f)
+      expect(r[0]).toEqual(r.at(-1))
+      const lons = r.map(([x]) => x!)
+      expect([Math.min(...lons), Math.max(...lons)]).toEqual([-180, 180])
+      expect(Math.max(...lats(f))).toBeGreaterThan(89) // MapLibre clamps it onto the pole
+      expect(Math.min(...lats(f))).toBeLessThan(85.05) // starts under the grid's last row: from its edge MapLibre fills on to the pole
+      expect(Math.min(...lats(f))).toBeGreaterThan(83.67) // Kaffeklubben Island, the northernmost land, is at 83.67
+    }
+  })
+
+  it('stacks to a full cover at the pole, rising in equal steps with the lower edge: a soft rim, not a circle', () => {
+    const { north, south } = stacks()
+    for (const stack of [north, south]) {
+      const lower = (f: Cap) => Math.min(...lats(f))
+      const sorted = [...stack].sort((a, b) => lower(a) - lower(b))
+      let cover = 0
+      sorted.forEach((f, i) => {
+        cover = 1 - (1 - cover) * (1 - (f.properties!.a as number))
+        expect(cover, `step ${i + 1}`).toBeCloseTo((i + 1) / sorted.length, 9)
+      })
+      expect(cover).toBeCloseTo(1, 9)
+    }
+  })
+})
+
+// MapLibre cuts a polygon at the last row of its tile grid (85.05 degrees) and fills a pole's cap only from a polygon edge that lies on that row: a
+// dark arc that reaches a pole but starts above the row is cut away whole, and the cap shows a lighter wedge there (seen on 8 Nov 2026 in the
+// -12 degree band, in the owner's view of the pole). The cap is all or nothing in a sector, so an arc is let down to the row when it covers more
+// than the upper half of the cap (87.5 to 90), and a smaller one (the dusk edge at an equinox, a speck at the pole) is left out.
+describe('the night shade at the poles', () => {
+  /** [lon, top, bottom] of every column of every polygon: the ring runs west to east along the top and back along the bottom. */
+  const columns = (fc: Shade) =>
+    fc.features.flatMap((f) =>
+      f.geometry.coordinates.flatMap((poly) => {
+        const ring = poly[0]!
+        const n = (ring.length - 1) / 2
+        const bottom = ring.slice(n, 2 * n).reverse()
+        return ring.slice(0, n).map(([lon, hi], i) => [lon!, hi!, bottom[i]![1]!] as const)
+      }),
+    )
+
+  it.each([
+    ['2026-11-08T10:35:00Z', -12, 'north'], // the line passes 4.6 degrees beyond the north pole
+    ['2026-05-01T10:35:00Z', -12, 'south'], // the same at the south pole
+    ['2026-03-20T10:35:00Z', 0, 'north'], // the equinox: the dusk line runs through both poles
+    ['2026-09-23T10:35:00Z', 0, 'south'],
+  ])(
+    'starts a dark arc that reaches a pole and covers most of its cap on the last row of the tile grid: %s, sun below %i, %s',
+    (when, below, pole) => {
+      const holes = columns(nightShade(new Date(when), below)).filter(([, hi, lo]) =>
+        pole === 'north' ? hi > 89 && lo < 87.5 : lo < -89 && hi > -87.5,
+      )
+      expect(holes.length, 'the day has an arc of this kind to prove it on').toBeGreaterThan(5)
+      for (const [lon, hi, lo] of holes)
+        if (pole === 'north') expect(lo, `lon ${lon}`).toBeLessThanOrEqual(85)
+        else expect(hi, `lon ${lon}`).toBeGreaterThanOrEqual(-85)
+    },
+  )
+
+  it('leaves a speck of dark at a pole out: a lit sector gets no wedge of shade', () => {
+    const specks = columns(nightShade(new Date('2026-03-20T10:35:00Z'), 0)).filter(
+      ([, hi, lo]) => hi > 89 && lo >= 87.5,
+    )
+    expect(specks.length).toBeGreaterThan(100)
+    for (const [lon, , lo] of specks) expect(lo, `lon ${lon}`).toBeGreaterThanOrEqual(87.5) // not let down to the grid's last row
+  })
+
+  it('changes nothing where the pole is well inside the dark: every arc already runs from under the last row to the pole', () => {
+    const all = columns(nightShade(new Date('2026-12-21T10:35:00Z'), -12))
+    expect(all).toHaveLength(361)
+    expect(all.every(([, hi, lo]) => hi > 89 && lo < 85)).toBe(true)
   })
 })

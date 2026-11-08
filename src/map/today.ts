@@ -44,6 +44,61 @@ export function clearNoData(rgba: Uint8ClampedArray): Uint8ClampedArray<ArrayBuf
   return out
 }
 
+/**
+ * How many pixels wide the soft edge is where today's picture meets the Blue Marble under it. A tile is 256 pixels wide and the globe draws about one
+ * tile pixel to one screen pixel, so this is a few screen pixels: wide enough to read as a blend, not as a cut.
+ */
+export const FEATHER = 8
+
+/**
+ * `rgba`, already cleared by clearNoData, with the alpha of each picture pixel eased from 0 at a region with no picture up to 255 over FEATHER pixels
+ * (clearNoData alone leaves 0 or 255, and a hard, jagged edge). Only the alpha changes. A no-data pixel starts the ramp only when its four neighbours
+ * are no-data too (or off the tile), so a lone speck of dark water makes no halo. A new array: `rgba` is left alone.
+ * shortcut: one tile at a time, so a ramp cannot see no-data across a tile border (an edge that runs exactly along one stays hard), and the distance is
+ * a 3-4 chamfer, a few percent off a true circle; both are far under what the eye reads at a few pixels.
+ */
+export function feather(rgba: Uint8ClampedArray, width: number): Uint8ClampedArray<ArrayBuffer> {
+  const n = rgba.length / 4
+  if (!Number.isInteger(n / width))
+    throw new RangeError(`feather: ${n} pixels are not whole rows of ${width}`)
+  const out = new Uint8ClampedArray(rgba)
+  const height = n / width
+  const far = 3 * (FEATHER + 1) // the ramp's end, in chamfer units (3 a step, 4 a diagonal step)
+  const gone = (x: number, y: number) =>
+    x < 0 || y < 0 || x >= width || y >= height || out[(y * width + x) * 4 + 3] === 0
+  const dist = new Uint8Array(n).fill(far)
+  for (let y = 0; y < height; y++)
+    for (let x = 0; x < width; x++)
+      if (gone(x, y) && gone(x - 1, y) && gone(x + 1, y) && gone(x, y - 1) && gone(x, y + 1))
+        dist[y * width + x] = 0
+  for (let y = 0; y < height; y++)
+    for (let x = 0; x < width; x++) {
+      const i = y * width + x
+      let d = dist[i]!
+      if (x > 0) d = Math.min(d, dist[i - 1]! + 3)
+      if (y > 0) {
+        d = Math.min(d, dist[i - width]! + 3)
+        if (x > 0) d = Math.min(d, dist[i - width - 1]! + 4)
+        if (x < width - 1) d = Math.min(d, dist[i - width + 1]! + 4)
+      }
+      dist[i] = d
+    }
+  for (let y = height - 1; y >= 0; y--)
+    for (let x = width - 1; x >= 0; x--) {
+      const i = y * width + x
+      let d = dist[i]!
+      if (x < width - 1) d = Math.min(d, dist[i + 1]! + 3)
+      if (y < height - 1) {
+        d = Math.min(d, dist[i + width]! + 3)
+        if (x < width - 1) d = Math.min(d, dist[i + width + 1]! + 4)
+        if (x > 0) d = Math.min(d, dist[i + width - 1]! + 4)
+      }
+      dist[i] = d
+    }
+  for (let i = 0; i < n; i++) out[i * 4 + 3] = Math.min(out[i * 4 + 3]!, Math.round((255 * dist[i]!) / far))
+  return out
+}
+
 /** The sun's declination and the longitude it is overhead at (NOAA's low-precision formulas), in degrees. */
 function sun(now: Date): { dec: number; lon: number } {
   const start = Date.UTC(now.getUTCFullYear(), 0, 1)
@@ -69,6 +124,14 @@ function sun(now: Date): { dec: number; lon: number } {
 
 const LAT_MAX = 89.9
 const LAT_STEP = 0.5
+/**
+ * MapLibre's tile grid ends at 85.0511 degrees. It cuts a polygon there and fills a pole's cap (from 85 to the pole) only from a polygon edge on that
+ * last row, so a dark arc that reaches a pole but starts above the row would be cut away whole and leave a lighter wedge in the cap. The cap is all or
+ * nothing in a sector: an arc that covers more than the cap's upper half (`CAP_HALF` to 90) is let down to the row, a smaller one (a speck at the
+ * pole, the dusk edge at an equinox) is left out, so a lit sector gets no wedge of shade.
+ */
+const GRID_END = 85
+const CAP_HALF = 87.5
 
 /**
  * Where the sun is below `sunAltitudeDeg` (0: the night side; -12: deep night). Each meridian meets that region in one arc, so
@@ -101,8 +164,10 @@ export function nightShade(now: Date, sunAltitudeDeg = 0): GeoJSON.FeatureCollec
       }
     if (lo === null || hi === null) close()
     else {
-      top.push([lon, hi])
-      bottom.push([lon, lo])
+      const northCap = hi > LAT_MAX - LAT_STEP && lo < CAP_HALF // reaches the north pole and covers most of its cap
+      const southCap = lo < LAT_STEP - LAT_MAX && hi > -CAP_HALF
+      top.push([lon, southCap ? Math.max(hi, -GRID_END) : hi])
+      bottom.push([lon, northCap ? Math.min(lo, GRID_END) : lo])
     }
   }
   close()
@@ -110,4 +175,43 @@ export function nightShade(now: Date, sunAltitudeDeg = 0): GeoJSON.FeatureCollec
     type: 'FeatureCollection',
     features: [{ type: 'Feature', properties: {}, geometry: { type: 'MultiPolygon', coordinates: polys } }],
   }
+}
+
+/** The two caps, measured from the Blue Marble's polar rows at zoom 0 (NASA GIBS BlueMarble_ShadedRelief_Bathymetry, tile 0/0/0): the Arctic ocean, the Antarctic ice. */
+export const CAP_COLOR = { north: '#0e244e', south: '#e8e9ea' } as const
+const CAP_STEPS = 6
+/** The first polygon of a cap starts here and the last just under the tile grid's end: above Kaffeklubben Island (83.67), the northernmost land, so no land is tinted. */
+const CAP_FROM = 83.75
+const CAP_TO = 84.9
+
+/**
+ * MapLibre draws a pole as a fan of triangles, each the colour of the tile's edge row above it (the Blue Marble's, the daily Earth's where it has a
+ * picture there): stripes that run into the pole. These two caps are drawn over the Blue Marble's, under the daily Earth and the night shade (so the
+ * shade darkens them with the rest of the night side): each a stack of polygons whose lower edges step up from CAP_FROM to CAP_TO. Every polygon
+ * runs on to the pole, where MapLibre fills it in one colour, and the opacities 1/6, 1/5, ... 1 stack to 1/6, 2/6, ... 1: a flat cap with a soft rim.
+ */
+export function polarCaps(): GeoJSON.FeatureCollection<GeoJSON.Polygon> {
+  const features: GeoJSON.Feature<GeoJSON.Polygon>[] = []
+  for (const sign of [1, -1])
+    for (let step = 0; step < CAP_STEPS; step++) {
+      const from = sign * (CAP_FROM + (step * (CAP_TO - CAP_FROM)) / (CAP_STEPS - 1))
+      const to = sign * LAT_MAX
+      features.push({
+        type: 'Feature',
+        properties: { color: sign > 0 ? CAP_COLOR.north : CAP_COLOR.south, a: 1 / (CAP_STEPS - step) },
+        geometry: {
+          type: 'Polygon',
+          coordinates: [
+            [
+              [-180, from],
+              [180, from],
+              [180, to],
+              [-180, to],
+              [-180, from],
+            ],
+          ],
+        },
+      })
+    }
+  return { type: 'FeatureCollection', features }
 }

@@ -375,6 +375,23 @@ describe('the protocol of the daily tiles', () => {
     expect(decode).toHaveBeenCalledOnce()
   })
 
+  it('clears the no-data black and eases the edge of what is left, before the bitmap is made', async () => {
+    const { load, photo, context, decode } = await freshLoader()
+    photo.width = 24 // one row: the first 12 pixels are NASA's black, the rest picture
+    context.getImageData.mockReturnValue({
+      data: Uint8ClampedArray.from(
+        Array.from({ length: 24 }, (_, x) => (x < 12 ? [0, 0, 0, 255] : [200, 180, 160, 255])).flat(),
+      ),
+    })
+    await load(TILE, new AbortController())
+    const sent = decode.mock.calls[1]![0] as { data: Uint8ClampedArray }
+    const alpha = Array.from({ length: 24 }, (_, x) => sent.data[x * 4 + 3]!)
+    expect(alpha.slice(0, 12)).toEqual(Array(12).fill(0)) // cleared
+    expect(alpha[12]).toBeGreaterThan(0) // the first pixel of picture is only part there ...
+    expect(alpha[12]).toBeLessThan(255)
+    expect(alpha.at(-1)).toBe(255) // ... and the picture is whole again a few pixels in
+  })
+
   it("turns a tile into one bitmap made from its pixels at the picture's own size, closing the picture once", async () => {
     const { load, photo, made, context, decode } = await freshLoader()
     expect(await load(TILE, new AbortController())).toEqual({ data: made })
