@@ -1,14 +1,17 @@
 # Deploying GrahSaboot
 
 The app is one Cloudflare Worker, `grahsaboot`, serving the built site from `dist/` (static assets) and `/api/tle`. Its address
-is https://grahsaboot.in (a Custom Domain: `routes` in `wrangler.jsonc`). The first address, https://grahsaboot.grahsaboot.workers.dev,
+is https://grahsaboot.in (a Custom Domain: `routes` in `wrangler.jsonc`). https://www.grahsaboot.in is a second Custom Domain of the
+same Worker and serves nothing: it answers every path, plain http included, with a permanent 301 to the same path and query on
+https://grahsaboot.in. The first address, https://grahsaboot.grahsaboot.workers.dev,
 stays on and answers every path, except the fingerprinted files under `/assets/` and `/gallery/`, with a permanent 301 to the same path and query on the own domain. Pushing to GitHub deploys
 nothing; a deploy is a command, run by the owner (or by someone the owner told to, for that deploy).
 
 ## One time
 
 `npx wrangler login` on the machine that deploys (browser approval). The zone `grahsaboot.in` must be on the same Cloudflare
-account as the Worker (the registrar's nameservers pointed at Cloudflare); the deploy then attaches the hostname from `routes`.
+account as the Worker (the registrar's nameservers pointed at Cloudflare); the deploy then attaches the hostnames from `routes`
+(the apex and `www`), creating the DNS record and the certificate of each.
 Nothing else is needed: the Worker has no secrets and no variables today (`wrangler.jsonc` has no `vars` and no cron trigger).
 
 ## Each deploy
@@ -24,6 +27,9 @@ Nothing else is needed: the Worker has no secrets and no variables today (`wrang
    `curl -sI https://grahsaboot.in/`, before any browser (a browser keeps a 301 it has seen): it must answer 200 with no `location`
    line. Then open https://grahsaboot.in/ in a browser: it must show the page with a valid certificate. If either fails, roll back
    at once. The 301 carries no cache lifetime, so a browser that was moved keeps the move, and a rollback does not undo that.
+   The first deploy that carries the `www` route creates its record and certificate (look for `www.grahsaboot.in` in the deploy
+   output), and the new hostname can take a few minutes to answer over https: a certificate error or a missing record on `www` in
+   that time is the wait, not a fault, so look again before rolling back (the apex must answer 200 throughout).
 3. Smoke the live site (below). On a failure, roll back at once.
 
 `npm run deploy` always ships the build WITHOUT accounts. Switching accounts on is a different, owner-only procedure
@@ -40,6 +46,10 @@ Nothing else is needed: the Worker has no secrets and no variables today (`wrang
   checked in production: look at the first deploy.
 - `curl -sI http://grahsaboot.in/explore` answers 301 with `location: https://grahsaboot.in/explore`. Not yet seen in production:
   if https://grahsaboot.in/ ever answers 301, roll back at once.
+- `curl -sI https://www.grahsaboot.in/` answers `301` with `location: https://grahsaboot.in/`, and
+  `curl -sI "https://www.grahsaboot.in/explore?lat=18.99135&lon=73.06575"` keeps the path and the query in its `location`.
+  `curl -sI http://www.grahsaboot.in/explore` moves to `https://grahsaboot.in/explore` in this one step. Not yet seen in production:
+  if https://grahsaboot.in/ itself answers 301 after this deploy, the www rule is matching the apex: roll back at once.
 - The fingerprinted files are kept for a year: `curl -sI` one gallery picture (a `file` of `src/data/gallery-frames.ts`, under
   `/gallery/`) and one hashed file under `/assets/` (one the page's HTML names) each print `cache-control: public, max-age=31536000,
   immutable`, once, while `curl -sI https://grahsaboot.in/` still prints `max-age=0, must-revalidate`. On the old address a gallery
@@ -101,7 +111,9 @@ it until a hard reload (Ctrl or Cmd + Shift + R), so tell anyone who sees a blan
 ## What the Worker does (and why)
 
 A request for the old address (`grahsaboot.grahsaboot.workers.dev`) is answered first, whatever its path, with a 301 to the same
-path and query on `config.siteOrigin`, `/api/tle` included. A plain-http request for the own domain is answered next with a 301 to
+path and query on `config.siteOrigin`, `/api/tle` included; a request for `www.` plus the own domain's hostname, over https or plain
+http, gets the same answer (one 301, straight to https on the own domain; as on the old address, a hashed `/assets/*` or `/gallery/*`
+file asked for on `www` goes straight to the assets, `run_worker_first` having no host in it, so that is a 200, not a move). A plain-http request for the own domain is answered next with a 301 to
 the same path and query on https: the app needs a secure page (`crypto.randomUUID`, `crypto.subtle`), and this keeps that true
 whatever Cloudflare's "Always Use HTTPS" setting is.
 `wrangler.jsonc` runs the Worker first for every path except the fingerprinted files, the hashed `/assets/*` and the gallery's

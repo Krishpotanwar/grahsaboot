@@ -22,6 +22,9 @@ const DEADLINE_MS = 800
 // links and search results to `config.siteOrigin`. wrangler's bundle has no Vite env, so that is always the default origin,
 // whatever VITE_SITE_ORIGIN a build sets.
 const OLD_HOST = 'grahsaboot.grahsaboot.workers.dev'
+// The own domain's www twin, a second Custom Domain (wrangler.jsonc). It never serves the site: it moves to the own domain, so a search
+// result or a typed www address ends on one address.
+const WWW_HOST = `www.${new URL(config.siteOrigin).hostname}`
 
 /**
  * The daily ping that keeps a free Supabase project from being paused for inactivity. Inert until activation: Cloudflare
@@ -51,9 +54,10 @@ export async function keepAlive(
 export default {
   async fetch(req: Request, env: Env, ctx: { waitUntil(p: Promise<unknown>): void }): Promise<Response> {
     const url = new URL(req.url)
-    // The permanent move comes first and covers every path, /api/tle too. Hashed /assets/* never get here: wrangler.jsonc
-    // sends them straight to the assets, which a page still open from the old address may ask for.
-    if (url.hostname === OLD_HOST)
+    // The permanent move comes first and covers every path, /api/tle too, and plain http on www in this one step. Hashed /assets/*
+    // and /gallery/* never get here: wrangler.jsonc sends them straight to the assets, which a page still open from the old address
+    // may ask for (the same globs apply to www, which has no such page, so www's copy of them is served, not moved).
+    if (url.hostname === OLD_HOST || url.hostname === WWW_HOST)
       return Response.redirect(`${config.siteOrigin}${url.pathname}${url.search}`, 301)
     // Plain http moves to https: crypto.randomUUID and crypto.subtle exist only on https pages, and "Always Use HTTPS" may be off.
     if (url.protocol === 'http:' && url.hostname === new URL(config.siteOrigin).hostname)

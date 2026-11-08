@@ -3,9 +3,13 @@
   "name": "grahsaboot",
   "main": "worker/index.ts",
   "compatibility_date": "2026-10-01",
-  // The own domain. wrangler turns the workers.dev address off once `routes` exists, so it is switched back on: the Worker
-  // answers it with a permanent move to the own domain (worker/index.ts).
-  "routes": [{ "pattern": "grahsaboot.in", "custom_domain": true }],
+  // The own domain, and its www twin: the deploy creates each hostname's record and certificate, and the Worker answers www with a
+  // permanent move to the own domain (worker/index.ts). wrangler turns the workers.dev address off once `routes` exists, so it is
+  // switched back on: the Worker moves that one too.
+  "routes": [
+    { "pattern": "grahsaboot.in", "custom_domain": true },
+    { "pattern": "www.grahsaboot.in", "custom_domain": true },
+  ],
   "workers_dev": true,
   "assets": {
     "directory": "./dist",

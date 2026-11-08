@@ -12,8 +12,12 @@ const wrangler = JSON.parse(
 
 // worker/index.test.ts proves what the Worker does with a request; these are the settings that decide which requests reach it.
 describe('wrangler.jsonc', () => {
-  it('serves the own domain as a Custom Domain', () => {
-    expect(wrangler.routes).toEqual([{ pattern: new URL(config.siteOrigin).hostname, custom_domain: true }])
+  it('serves the own domain and its www twin as Custom Domains (the Worker moves www to the own domain)', () => {
+    const host = new URL(config.siteOrigin).hostname
+    expect(wrangler.routes).toEqual([
+      { pattern: host, custom_domain: true },
+      { pattern: `www.${host}`, custom_domain: true },
+    ])
   })
   it('keeps the old workers.dev address on: wrangler turns it off once routes exist, and the Worker moves it', () => {
     expect(wrangler.workers_dev).toBe(true)

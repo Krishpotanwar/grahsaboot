@@ -227,6 +227,47 @@ describe('the old workers.dev address', () => {
   })
 })
 
+// www.grahsaboot.in is a second Custom Domain of this Worker (wrangler.jsonc), so it reaches this code: it only ever moves a visitor to the
+// own domain, so the site has one address. One step from plain http too: a www link typed without https must not stop on a second move.
+describe('the www address', () => {
+  const WWW = `www.${new URL(config.siteOrigin).hostname}`
+
+  it('answers every path, /api/tle included, with a permanent move to the same path and query on the own domain', async () => {
+    for (const path of PATHS) {
+      const res = await worker.fetch(new Request(`https://${WWW}${path}`), { ASSETS }, ctx)
+      expect(res.status, path).toBe(301)
+      expect(res.headers.get('location'), path).toBe(`${config.siteOrigin}${path}`)
+    }
+    expect(ASSETS.fetch).not.toHaveBeenCalled()
+  })
+  it('moves plain http in one step, straight to https on the own domain', async () => {
+    for (const path of PATHS) {
+      const res = await worker.fetch(new Request(`http://${WWW}${path}`), { ASSETS }, ctx)
+      expect(res.status, path).toBe(301)
+      expect(res.headers.get('location'), path).toBe(`${config.siteOrigin}${path}`)
+    }
+    expect(ASSETS.fetch).not.toHaveBeenCalled()
+  })
+  it('cannot be steered to another host by a hostile path', async () => {
+    for (const path of ['//evil.example/x', '/\\evil.example', '/%5Cevil.example', '/@evil.example/x', '/?next=https://evil.example']) {
+      const res = await worker.fetch(new Request(`https://${WWW}${path}`), { ASSETS }, ctx)
+      expect(res.status, path).toBe(301)
+      expect(new URL(res.headers.get('location')!).origin, path).toBe(config.siteOrigin)
+    }
+  })
+  it('leaves the own domain itself served, not moved (a move here would loop)', async () => {
+    const res = await worker.fetch(new Request(`${config.siteOrigin}/explore`), { ASSETS }, ctx)
+    expect(res.status).toBe(200)
+    expect(await res.text()).toBe('<!doctype html>')
+  })
+  it('moves no host that only looks like it', async () => {
+    for (const host of [`${WWW}.example`, `x${WWW}`, `www.${WWW}`]) {
+      const res = await worker.fetch(new Request(`https://${host}/`), { ASSETS }, ctx)
+      expect(res.status, host).toBe(200)
+    }
+  })
+})
+
 // The own domain can be reached over plain http (a link or a typed address, the zone's "Always Use HTTPS" may be off). The app
 // cannot save anything there: crypto.randomUUID and crypto.subtle exist only on https pages. So the Worker moves it, on every path.
 describe('plain http on the own domain', () => {
